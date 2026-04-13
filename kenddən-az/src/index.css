@@ -1,3 +1,66 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer components {
+  /* ── Input fields ─────────────────────────────── */
+  .input-field {
+    @apply w-full px-3 py-2.5 rounded-xl border border-earth-200 bg-white text-bark text-sm
+           placeholder-earth-300 outline-none transition-all duration-150
+           focus:border-forest-400 focus:ring-2 focus:ring-forest-100;
+  }
+
+  /* ── Buttons ──────────────────────────────────── */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2
+           px-5 py-2.5 rounded-xl font-medium text-sm text-white
+           bg-forest-600 hover:bg-forest-700 active:scale-95
+           transition-all duration-150 disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2
+           px-5 py-2.5 rounded-xl font-medium text-sm
+           text-earth-700 bg-earth-100 hover:bg-earth-200 active:scale-95
+           transition-all duration-150 disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+
+  .btn-outline {
+    @apply inline-flex items-center justify-center gap-2
+           px-4 py-2 rounded-xl font-medium text-sm
+           text-earth-700 bg-white border border-earth-200
+           hover:border-earth-300 hover:bg-earth-50 active:scale-95
+           transition-all duration-150 disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+
+  /* ── Card ─────────────────────────────────────── */
+  .card {
+    @apply bg-white rounded-2xl border border-earth-100 shadow-sm;
+  }
+
+  /* ── Badge ────────────────────────────────────── */
+  .badge {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
+  }
+}
+
+@layer utilities {
+  /* ── Animations ───────────────────────────────── */
+  .animate-fade-in {
+    animation: fadeIn 0.25s ease-out both;
+  }
+
+  .animate-slide-up {
+    animation: slideUp 0.3s ease-out both;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(12px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+}
