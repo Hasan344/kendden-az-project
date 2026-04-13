@@ -1,24 +1,135 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useApp } from '../context/AppContext';
+import { useApp } from '../context/AppContextAPI';
+import { useToast } from '../components/shared/Toast';
 import { StatCard, VendorStatusBadge, Empty } from '../components/shared/UI';
-import { CheckCircle, XCircle, Eye } from 'lucide-react';
-import { AdminAnalytics, AdminUserManagement } from '../components/admin/AdminExtras';
+import { CheckCircle, XCircle } from 'lucide-react';
+import { adminApi } from '../services/api';
 import { clsx } from 'clsx';
 
-const TABS = ['Genel Baxış', 'Satıcılar', 'Məhsullar', 'Ödənişlər', 'Analitika', 'İstifadəçilər'];
+const TABS = ['Genel Baxış', 'Satıcılar', 'Məhsullar', 'Ödənişlər', 'İstifadəçilər'];
 
 export default function AdminDashboard() {
-  const { currentUser, users, vendors, products, orders, vendorOrders, vendorPayouts,
-          approveVendor, blockVendor, approveProduct, blockProduct, processPayout } = useApp();
+  const { currentUser } = useApp();
   const navigate = useNavigate();
+  const toast = useToast();
   const [tab, setTab] = useState('Genel Baxış');
 
-  if (!currentUser || currentUser.role !== 3) { navigate('/'); return null; }
+  const [stats, setStats] = useState(null);
+  const [vendors, setVendors] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [payouts, setPayouts] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const totalRevenue  = vendorOrders.filter(v=>v.status===4).reduce((s,v)=>s+v.commissionAmount,0);
-  const pendingVendors = vendors.filter(v=>v.status===0).length;
-  const pendingPayouts = vendorPayouts.filter(p=>p.status==='pending').length;
+  const loadData = async () => {
+    try {
+      const [statsData, vendorsData, payoutsData] = await Promise.all([
+        adminApi.stats(),
+        adminApi.vendors(),
+        adminApi.payouts(),
+      ]);
+      setStats(statsData);
+      setVendors(Array.isArray(vendorsData) ? vendorsData : []);
+      setPayouts(Array.isArray(payoutsData) ? payoutsData : []);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadUsers = async () => {
+    try {
+      const data = await adminApi.users();
+      setUsers(Array.isArray(data) ? data : []);
+    } catch {}
+  };
+
+  const loadProducts = async () => {
+    try {
+      const { productsApi } = await import('../services/api');
+      const data = await productsApi.list({ limit: 50 });
+      setProducts(data.products || []);
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const role = currentUser.role ?? currentUser.Role;
+    if (role !== 3) { navigate('/'); return; }
+    loadData();
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (tab === 'İstifadəçilər' && !users.length) loadUsers();
+    if (tab === 'Məhsullar' && !products.length) loadProducts();
+  }, [tab]);
+
+  if (!currentUser || (currentUser.role ?? currentUser.Role) !== 3) {
+    navigate('/'); return null;
+  }
+
+  const handleApproveVendor = async (vendorId) => {
+    try {
+      await adminApi.approveVendor(vendorId);
+      setVendors(prev => prev.map(v =>
+        (v.VendorId ?? v.vendorId) === vendorId ? { ...v, Status: 1, status: 1 } : v
+      ));
+      toast.success('Satıcı təsdiqləndi');
+    } catch (err) { toast.error(err.message); }
+  };
+
+  const handleBlockVendor = async (vendorId) => {
+    try {
+      await adminApi.blockVendor(vendorId);
+      setVendors(prev => prev.map(v =>
+        (v.VendorId ?? v.vendorId) === vendorId ? { ...v, Status: 2, status: 2 } : v
+      ));
+      toast.success('Satıcı bloklandı');
+    } catch (err) { toast.error(err.message); }
+  };
+
+  const handleProductStatus = async (productId, status) => {
+    try {
+      await adminApi.setProductStatus(productId, status);
+      setProducts(prev => prev.map(p =>
+        (p.ProductId ?? p.productId) === productId ? { ...p, Status: status, status } : p
+      ));
+      toast.success(status === 1 ? 'Məhsul aktivləşdirildi' : 'Məhsul bloklandı');
+    } catch (err) { toast.error(err.message); }
+  };
+
+  const handleProcessPayout = async (payoutId) => {
+    try {
+      await adminApi.processPayout(payoutId, 'paid');
+      setPayouts(prev => prev.map(p =>
+        (p.PayoutId ?? p.payoutId) === payoutId ? { ...p, Status: 'paid', status: 'paid' } : p
+      ));
+      toast.success('Ödəniş tamamlandı');
+    } catch (err) { toast.error(err.message); }
+  };
+
+  const handleUpdateUser = async (userId, body) => {
+    try {
+      await adminApi.updateUser(userId, body);
+      setUsers(prev => prev.map(u =>
+        (u.UserId ?? u.userId) === userId ? { ...u, ...body } : u
+      ));
+      toast.success('İstifadəçi yeniləndi');
+    } catch (err) { toast.error(err.message); }
+  };
+
+  const pendingVendors = vendors.filter(v => (v.Status ?? v.status) === 0).length;
+  const pendingPayouts = payouts.filter(p => (p.Status ?? p.status) === 'pending').length;
+
+  if (loading) return (
+    <div className="max-w-6xl mx-auto px-4 py-10">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        {[...Array(4)].map((_, i) => <div key={i} className="card p-5 h-24 animate-pulse bg-earth-50" />)}
+      </div>
+    </div>
+  );
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-6">
@@ -27,7 +138,6 @@ export default function AdminDashboard() {
         <p className="text-earth-500 text-sm">Kənddən.az idarəetmə mərkəzi</p>
       </div>
 
-      {/* Tabs */}
       <div className="flex gap-1 mb-6 bg-earth-100/60 p-1 rounded-2xl w-fit overflow-x-auto">
         {TABS.map(t => (
           <button key={t} onClick={() => setTab(t)}
@@ -44,100 +154,51 @@ export default function AdminDashboard() {
         ))}
       </div>
 
-      {/* ── GENEL ── */}
-      {tab === 'Genel Baxış' && (
+      {tab === 'Genel Baxış' && stats && (
         <div className="animate-fade-in space-y-6">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <StatCard label="Ümumi istifadəçi"  value={users.length}    icon="👥" color="blue" />
-            <StatCard label="Aktiv satıcı"       value={vendors.filter(v=>v.status===1).length} icon="🏪" color="forest" />
-            <StatCard label="Ümumi sifariş"      value={orders.length}  icon="📦" color="earth" />
-            <StatCard label="Komissiya gəliri"   value={`${totalRevenue.toFixed(2)} ₼`} icon="💰" color="amber" />
+            <StatCard label="Ümumi istifadəçi" value={stats.TotalUsers ?? 0} icon="👥" color="blue" />
+            <StatCard label="Aktiv satıcı" value={stats.ActiveVendors ?? 0} icon="🏪" color="forest" />
+            <StatCard label="Ümumi sifariş" value={stats.TotalOrders ?? 0} icon="📦" color="earth" />
+            <StatCard label="Komissiya gəliri" value={`${Number(stats.TotalCommission ?? 0).toFixed(0)} ₼`} icon="💰" color="amber" />
           </div>
 
-          {/* Pending items */}
-          {(pendingVendors > 0 || pendingPayouts > 0) && (
-            <div className="card p-5 border-l-4 border-amber-400">
-              <h3 className="font-display font-bold text-bark mb-3">Gözləyən tədbirlər</h3>
-              <div className="space-y-2">
-                {pendingVendors > 0 && (
-                  <button onClick={() => setTab('Satıcılar')}
-                    className="flex items-center justify-between w-full text-sm text-amber-700 hover:text-amber-900 py-1">
-                    <span>🏪 {pendingVendors} satıcı təsdiq gözləyir</span>
-                    <Eye size={14} />
-                  </button>
-                )}
-                {pendingPayouts > 0 && (
-                  <button onClick={() => setTab('Ödənişlər')}
-                    className="flex items-center justify-between w-full text-sm text-amber-700 hover:text-amber-900 py-1">
-                    <span>💸 {pendingPayouts} ödəniş tələbi gözləyir</span>
-                    <Eye size={14} />
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Stats table */}
-          <div className="card p-5">
-            <h3 className="font-display font-bold text-bark mb-4">Satıcı performansı</h3>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-earth-400 border-b border-earth-100">
-                  <th className="pb-2 font-medium">Mağaza</th>
-                  <th className="pb-2 font-medium">Bölgə</th>
-                  <th className="pb-2 font-medium">Status</th>
-                  <th className="pb-2 font-medium text-right">Satış</th>
-                  <th className="pb-2 font-medium text-right">Komissiya</th>
-                </tr>
-              </thead>
-              <tbody>
-                {vendors.map(v => {
-                  const vOrders = vendorOrders.filter(vo => vo.vendorId === v.vendorId && vo.status === 4);
-                  const commission = vOrders.reduce((s, vo) => s + vo.commissionAmount, 0);
-                  return (
-                    <tr key={v.vendorId} className="border-b border-earth-50 last:border-0">
-                      <td className="py-2.5 font-medium text-bark">{v.storeName}</td>
-                      <td className="py-2.5 text-earth-500">{v.region}</td>
-                      <td className="py-2.5"><VendorStatusBadge status={v.status} /></td>
-                      <td className="py-2.5 text-right text-bark">{v.totalSales.toFixed(2)} ₼</td>
-                      <td className="py-2.5 text-right text-forest-700 font-medium">{commission.toFixed(2)} ₼</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <StatCard label="Gözləyən satıcı" value={stats.PendingVendors ?? 0} icon="⏳" color="amber" />
+            <StatCard label="Aktiv məhsul" value={stats.ActiveProducts ?? 0} icon="🌿" color="earth" />
+            <StatCard label="Ümumi dövriyyə" value={`${Number(stats.TotalGMV ?? 0).toFixed(0)} ₼`} icon="💹" color="forest" />
+            <StatCard label="Gözləyən ödəniş" value={stats.PendingPayouts ?? 0} icon="💸" color={stats.PendingPayouts > 0 ? 'amber' : 'earth'} />
           </div>
         </div>
       )}
 
-      {/* ── SATICILLAR ── */}
       {tab === 'Satıcılar' && (
         <div className="animate-fade-in space-y-3">
           {vendors.length === 0
             ? <Empty icon="🏪" message="Satıcı yoxdur" />
             : vendors.map(v => {
-                const u = users.find(u => u.userId === v.userId);
+                const vid = v.VendorId ?? v.vendorId;
+                const vStatus = v.Status ?? v.status ?? 0;
                 return (
-                  <div key={v.vendorId} className={clsx('card p-5', v.status === 0 && 'border-amber-200 bg-amber-50/30')}>
+                  <div key={vid} className={clsx('card p-5', vStatus === 0 && 'border-amber-200 bg-amber-50/30')}>
                     <div className="flex items-start justify-between">
                       <div>
                         <div className="flex items-center gap-2 mb-1">
-                          <h3 className="font-display font-bold text-bark">{v.storeName}</h3>
-                          <VendorStatusBadge status={v.status} />
+                          <h3 className="font-display font-bold text-bark">{v.StoreName ?? v.storeName}</h3>
+                          <VendorStatusBadge status={vStatus} />
                         </div>
-                        <p className="text-sm text-earth-500">{v.region} • VÖEN: {v.voen || 'Yoxdur'}</p>
-                        <p className="text-xs text-earth-400">{u?.email} • {u?.phoneNumber}</p>
-                        <p className="text-xs text-earth-400 mt-0.5">{v.description?.slice(0,80)}{v.description?.length > 80 ? '...' : ''}</p>
+                        <p className="text-sm text-earth-500">{v.Region ?? v.region} • VÖEN: {v.VOEN ?? v.voen ?? 'Yoxdur'}</p>
+                        <p className="text-xs text-earth-400">{v.OwnerEmail ?? v.ownerEmail ?? v.Email ?? ''}</p>
                       </div>
                       <div className="flex gap-2 flex-shrink-0">
-                        {v.status !== 1 && (
-                          <button onClick={() => approveVendor(v.vendorId)}
+                        {vStatus !== 1 && (
+                          <button onClick={() => handleApproveVendor(vid)}
                             className="flex items-center gap-1 px-3 py-1.5 bg-green-100 text-green-700 rounded-lg text-xs font-medium hover:bg-green-200 transition-colors">
                             <CheckCircle size={12} /> Təsdiqlə
                           </button>
                         )}
-                        {v.status !== 2 && (
-                          <button onClick={() => blockVendor(v.vendorId)}
+                        {vStatus !== 2 && (
+                          <button onClick={() => handleBlockVendor(vid)}
                             className="flex items-center gap-1 px-3 py-1.5 bg-red-100 text-red-700 rounded-lg text-xs font-medium hover:bg-red-200 transition-colors">
                             <XCircle size={12} /> Blokla
                           </button>
@@ -146,10 +207,10 @@ export default function AdminDashboard() {
                     </div>
                     <div className="grid grid-cols-3 gap-3 mt-4 pt-4 border-t border-earth-100">
                       {[
-                        ['Məhsul', products.filter(p=>p.vendorId===v.vendorId).length],
-                        ['Sifariş', vendorOrders.filter(vo=>vo.vendorId===v.vendorId).length],
-                        ['Komissiya', `${v.commissionRate}%`],
-                      ].map(([l,val]) => (
+                        ['Məhsul', v.ProductCount ?? v.productCount ?? 0],
+                        ['Sifariş', v.OrderCount ?? v.orderCount ?? 0],
+                        ['Komissiya', `${v.CommissionRate ?? v.commissionRate ?? 10}%`],
+                      ].map(([l, val]) => (
                         <div key={l} className="text-center">
                           <p className="text-lg font-bold text-bark">{val}</p>
                           <p className="text-xs text-earth-400">{l}</p>
@@ -163,68 +224,71 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* ── MƏHSULLAR ── */}
       {tab === 'Məhsullar' && (
         <div className="animate-fade-in space-y-2">
-          {products.map(p => {
-            const vendor = vendors.find(v => v.vendorId === p.vendorId);
-            return (
-              <div key={p.productId} className="card p-4 flex items-center gap-4">
-                <div className="w-10 h-10 rounded-lg overflow-hidden bg-earth-50 flex-shrink-0">
-                  {p.images?.[0]
-                    ? <img src={p.images[0]} alt="" className="w-full h-full object-cover" />
-                    : <div className="w-full h-full flex items-center justify-center">🌿</div>
-                  }
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-medium text-bark text-sm truncate">{p.name}</p>
-                  <p className="text-xs text-earth-400">{vendor?.storeName} • {p.price} ₼/{p.unit}</p>
-                </div>
-                <span className={clsx('badge text-xs flex-shrink-0',
-                  p.status === 1 ? 'bg-green-100 text-green-800' : p.status === 3 ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-700')}>
-                  {p.status === 1 ? 'Aktiv' : p.status === 3 ? 'Bloklanıb' : 'Qaralama'}
-                </span>
-                <div className="flex gap-1">
-                  {p.status !== 1 && (
-                    <button onClick={() => approveProduct(p.productId)}
-                      className="w-7 h-7 rounded-lg bg-green-100 flex items-center justify-center hover:bg-green-200 text-green-700 transition-colors">
-                      <CheckCircle size={13} />
-                    </button>
-                  )}
-                  {p.status !== 3 && (
-                    <button onClick={() => blockProduct(p.productId)}
-                      className="w-7 h-7 rounded-lg bg-red-100 flex items-center justify-center hover:bg-red-200 text-red-600 transition-colors">
-                      <XCircle size={13} />
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+          {products.length === 0
+            ? <Empty icon="🌿" message="Məhsul tapılmadı" />
+            : products.map(p => {
+                const pid = p.ProductId ?? p.productId;
+                const pStatus = p.Status ?? p.status ?? 1;
+                return (
+                  <div key={pid} className="card p-4 flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-lg overflow-hidden bg-earth-50 flex-shrink-0 flex items-center justify-center text-xl">
+                      {p.PrimaryImage ?? p.primaryImage
+                        ? <img src={p.PrimaryImage ?? p.primaryImage} alt="" className="w-full h-full object-cover" />
+                        : '🌿'}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-bark text-sm truncate">{p.Name ?? p.name}</p>
+                      <p className="text-xs text-earth-400">{p.StoreName ?? p.storeName} • {Number(p.Price ?? p.price ?? 0).toFixed(2)} ₼/{p.Unit ?? p.unit}</p>
+                    </div>
+                    <span className={clsx('badge text-xs flex-shrink-0',
+                      pStatus === 1 ? 'bg-green-100 text-green-800' :
+                      pStatus === 3 ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-700')}>
+                      {pStatus === 1 ? 'Aktiv' : pStatus === 3 ? 'Bloklanıb' : 'Qaralama'}
+                    </span>
+                    <div className="flex gap-1">
+                      {pStatus !== 1 && (
+                        <button onClick={() => handleProductStatus(pid, 1)}
+                          className="w-7 h-7 rounded-lg bg-green-100 flex items-center justify-center hover:bg-green-200 text-green-700 transition-colors">
+                          <CheckCircle size={13} />
+                        </button>
+                      )}
+                      {pStatus !== 3 && (
+                        <button onClick={() => handleProductStatus(pid, 3)}
+                          className="w-7 h-7 rounded-lg bg-red-100 flex items-center justify-center hover:bg-red-200 text-red-600 transition-colors">
+                          <XCircle size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+          }
         </div>
       )}
 
-      {/* ── ÖDƏNİŞLƏR ── */}
       {tab === 'Ödənişlər' && (
         <div className="animate-fade-in space-y-3">
-          {vendorPayouts.length === 0
+          {payouts.length === 0
             ? <Empty icon="💸" message="Gözləyən ödəniş tələbi yoxdur" />
-            : vendorPayouts.map(p => {
-                const vendor = vendors.find(v => v.vendorId === p.vendorId);
+            : payouts.map(p => {
+                const pid = p.PayoutId ?? p.payoutId;
+                const pStatus = p.Status ?? p.status ?? 'pending';
                 return (
-                  <div key={p.payoutId} className={clsx('card p-5', p.status === 'pending' && 'border-amber-200')}>
+                  <div key={pid} className={clsx('card p-5', pStatus === 'pending' && 'border-amber-200')}>
                     <div className="flex items-center justify-between">
                       <div>
-                        <p className="font-display font-bold text-bark">{p.amount.toFixed(2)} ₼</p>
-                        <p className="text-sm text-earth-500">{vendor?.storeName}</p>
-                        <p className="text-xs text-earth-400">{new Date(p.requestedAt).toLocaleDateString('az-AZ')}</p>
+                        <p className="font-display font-bold text-bark">{Number(p.Amount ?? p.amount ?? 0).toFixed(2)} ₼</p>
+                        <p className="text-sm text-earth-500">{p.StoreName ?? p.storeName}</p>
+                        <p className="text-xs text-earth-400">{p.RequestedAt ?? p.requestedAt ? new Date(p.RequestedAt ?? p.requestedAt).toLocaleDateString('az-AZ') : ''}</p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className={clsx('badge', p.status === 'paid' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800')}>
-                          {p.status === 'paid' ? 'Ödənildi' : 'Gözləyir'}
+                        <span className={clsx('badge', pStatus === 'paid' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800')}>
+                          {pStatus === 'paid' ? 'Ödənildi' : 'Gözləyir'}
                         </span>
-                        {p.status === 'pending' && (
-                          <button onClick={() => processPayout(p.payoutId)}
+                        {pStatus === 'pending' && (
+                          <button onClick={() => handleProcessPayout(pid)}
                             className="flex items-center gap-1 px-3 py-1.5 bg-green-100 text-green-700 rounded-lg text-xs font-medium hover:bg-green-200 transition-colors">
                             <CheckCircle size={12} /> Ödə
                           </button>
@@ -238,11 +302,76 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* ── ANALİTİKA ── */}
-      {tab === 'Analitika' && <AdminAnalytics />}
-
-      {/* ── İSTİFADƏÇİLƏR ── */}
-      {tab === 'İstifadəçilər' && <AdminUserManagement />}
+      {tab === 'İstifadəçilər' && (
+        <div className="animate-fade-in">
+          <div className="card overflow-hidden">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-earth-50 border-b border-earth-100">
+                  <th className="text-left py-3 px-4 text-xs font-medium text-earth-500">İstifadəçi</th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-earth-500 hidden md:table-cell">Telefon</th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-earth-500">Rol</th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-earth-500">Status</th>
+                  <th className="text-right py-3 px-4 text-xs font-medium text-earth-500">Əməliyyat</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map(u => {
+                  const uid = u.UserId ?? u.userId;
+                  const uRole = u.Role ?? u.role ?? 1;
+                  const isActive = u.IsActive ?? u.isActive ?? true;
+                  const fullName = u.FullName ?? u.fullName ?? '';
+                  const email = u.Email ?? u.email ?? '';
+                  return (
+                    <tr key={uid} className="border-b border-earth-50 last:border-0 hover:bg-earth-50/50 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-lg bg-forest-100 flex items-center justify-center text-forest-700 font-bold text-xs flex-shrink-0">
+                            {fullName[0] ?? '?'}
+                          </div>
+                          <div>
+                            <p className="font-medium text-bark">{fullName}</p>
+                            <p className="text-xs text-earth-400">{email}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-earth-500 hidden md:table-cell">{u.PhoneNumber ?? u.phoneNumber ?? '—'}</td>
+                      <td className="py-3 px-4">
+                        <select value={uRole}
+                          onChange={e => handleUpdateUser(uid, { role: parseInt(e.target.value) })}
+                          className="text-xs border border-earth-200 rounded-lg px-2 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-forest-400">
+                          <option value={1}>🛒 Alıcı</option>
+                          <option value={2}>🏪 Satıcı</option>
+                          <option value={3}>👑 Admin</option>
+                        </select>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className={clsx('badge text-xs', isActive ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800')}>
+                          {isActive ? 'Aktiv' : 'Blok'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button onClick={() => handleUpdateUser(uid, { isActive: !isActive })}
+                          className={clsx('flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ml-auto',
+                            isActive
+                              ? 'bg-red-50 text-red-600 hover:bg-red-100'
+                              : 'bg-green-50 text-green-600 hover:bg-green-100')}>
+                          {isActive ? <><XCircle size={11} /> Blokla</> : <><CheckCircle size={11} /> Aktivləşdir</>}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {users.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-earth-400 text-sm">Yüklənir...</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

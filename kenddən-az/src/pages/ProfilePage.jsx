@@ -1,37 +1,39 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, MapPin, Lock, Trash2, Plus, Check, Edit2 } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useApp } from '../context/AppContextAPI';
 import { useToast } from '../components/shared/Toast';
 import { Modal } from '../components/shared/UI';
-import { REGIONS } from '../data/mockData';
+import { authApi, addressesApi } from '../services/api';
 import { clsx } from 'clsx';
 
 const TABS = ['Profil', 'Ünvanlar', 'Şifrə'];
+const REGIONS = ['Bakı', 'Gəncə', 'Sumqayıt', 'Lənkəran', 'Şirvan', 'Mingəçevir', 'Naxçıvan', 'Şəki', 'Quba', 'Qəbələ', 'İsmayıllı', 'Şamaxı', 'Ağdaş', 'Digər'];
 
 export default function ProfilePage() {
-  const { currentUser, users, setUsers, getMyAddresses, addAddress, userAddresses, setUserAddresses } = useApp();
+  const { currentUser, getMyAddresses, fetchMyAddresses, addAddress, setUserAddresses, logout } = useApp();
   const navigate = useNavigate();
   const toast = useToast();
 
-  const [tab, setTab]           = useState('Profil');
-  const [saving, setSaving]     = useState(false);
+  const [tab, setTab] = useState('Profil');
+  const [saving, setSaving] = useState(false);
   const [addrModal, setAddrModal] = useState(false);
   const [editAddr, setEditAddr] = useState(null);
 
-  // Profile form
   const [pForm, setPForm] = useState({
-    fullName:    currentUser?.fullName    || '',
-    email:       currentUser?.email       || '',
-    phoneNumber: currentUser?.phoneNumber || '',
+    fullName: currentUser?.fullName ?? currentUser?.FullName ?? '',
+    email: currentUser?.email ?? currentUser?.Email ?? '',
+    phoneNumber: currentUser?.phoneNumber ?? currentUser?.PhoneNumber ?? '',
   });
 
-  // Password form
   const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' });
 
-  // Address form
   const emptyAddr = { title: 'Ev', region: 'Bakı', city: '', addressLine: '', postalCode: '' };
   const [aForm, setAForm] = useState(emptyAddr);
+
+  useEffect(() => {
+    if (currentUser) fetchMyAddresses();
+  }, [currentUser]);
 
   if (!currentUser) { navigate('/auth'); return null; }
 
@@ -40,12 +42,14 @@ export default function ProfilePage() {
   const handleProfileSave = async (e) => {
     e.preventDefault();
     setSaving(true);
-    await new Promise(r => setTimeout(r, 400));
-    setUsers(prev => prev.map(u =>
-      u.userId === currentUser.userId ? { ...u, ...pForm } : u
-    ));
-    setSaving(false);
-    toast.success('Profil yeniləndi');
+    try {
+      await authApi.updateProfile({ fullName: pForm.fullName, phoneNumber: pForm.phoneNumber });
+      toast.success('Profil yeniləndi');
+    } catch (err) {
+      toast.error(err.message || 'Xəta baş verdi');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handlePasswordSave = async (e) => {
@@ -53,80 +57,94 @@ export default function ProfilePage() {
     if (pwForm.next !== pwForm.confirm) { toast.error('Şifrələr uyğun gəlmir'); return; }
     if (pwForm.next.length < 6) { toast.error('Şifrə ən az 6 simvol olmalıdır'); return; }
     setSaving(true);
-    await new Promise(r => setTimeout(r, 400));
-    setSaving(false);
-    setPwForm({ current: '', next: '', confirm: '' });
-    toast.success('Şifrə dəyişdirildi');
+    try {
+      await authApi.changePassword({ currentPassword: pwForm.current, newPassword: pwForm.next });
+      toast.success('Şifrə dəyişdirildi');
+      setPwForm({ current: '', next: '', confirm: '' });
+    } catch (err) {
+      toast.error(err.message || 'Cari şifrə yanlışdır');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const openAddAddr = () => { setAForm(emptyAddr); setEditAddr(null); setAddrModal(true); };
   const openEditAddr = (addr) => {
-    setAForm({ title: addr.title, region: addr.region, city: addr.city, addressLine: addr.addressLine, postalCode: addr.postalCode || '' });
+    setAForm({
+      title: addr.Title ?? addr.title ?? '',
+      region: addr.Region ?? addr.region ?? 'Bakı',
+      city: addr.City ?? addr.city ?? '',
+      addressLine: addr.AddressLine ?? addr.addressLine ?? '',
+      postalCode: addr.PostalCode ?? addr.postalCode ?? '',
+    });
     setEditAddr(addr);
     setAddrModal(true);
   };
 
-  const handleAddrSave = (e) => {
+  const handleAddrSave = async (e) => {
     e.preventDefault();
-    if (editAddr) {
-      setUserAddresses(prev => prev.map(a => a.addressId === editAddr.addressId ? { ...a, ...aForm } : a));
-      toast.success('Ünvan yeniləndi');
-    } else {
-      addAddress(aForm);
-      toast.success('Ünvan əlavə edildi');
+    try {
+      if (editAddr) {
+        const id = editAddr.AddressId ?? editAddr.addressId;
+        await addressesApi.update(id, aForm);
+        toast.success('Ünvan yeniləndi');
+      } else {
+        await addAddress(aForm);
+        toast.success('Ünvan əlavə edildi');
+      }
+      await fetchMyAddresses();
+      setAddrModal(false);
+    } catch (err) {
+      toast.error(err.message || 'Xəta baş verdi');
     }
-    setAddrModal(false);
   };
 
-  const deleteAddr = (addressId) => {
-    setUserAddresses(prev => prev.filter(a => a.addressId !== addressId));
-    toast.info('Ünvan silindi');
+  const deleteAddr = async (addressId) => {
+    try {
+      await addressesApi.remove(addressId);
+      await fetchMyAddresses();
+      toast.info('Ünvan silindi');
+    } catch (err) {
+      toast.error(err.message || 'Xəta baş verdi');
+    }
   };
 
-  const setDefault = (addressId) => {
-    setUserAddresses(prev => prev.map(a => ({
-      ...a,
-      isDefault: a.addressId === addressId && a.userId === currentUser.userId,
-    })));
-    toast.success('Əsas ünvan seçildi');
-  };
-
-  const initials = currentUser.fullName.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  const fullName = currentUser.fullName ?? currentUser.FullName ?? '';
+  const email = currentUser.email ?? currentUser.Email ?? '';
+  const role = currentUser.role ?? currentUser.Role ?? 1;
+  const initials = fullName.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-8">
-      {/* Header */}
       <div className="card p-6 mb-6 flex items-center gap-5">
         <div className="w-16 h-16 rounded-2xl bg-forest-600 flex items-center justify-center text-white font-display font-bold text-xl flex-shrink-0">
           {initials}
         </div>
         <div className="flex-1">
-          <h1 className="font-display text-xl font-bold text-bark">{currentUser.fullName}</h1>
-          <p className="text-earth-500 text-sm">{currentUser.email}</p>
+          <h1 className="font-display text-xl font-bold text-bark">{fullName}</h1>
+          <p className="text-earth-500 text-sm">{email}</p>
           <span className={clsx('badge mt-1 text-xs',
-            currentUser.role === 3 ? 'bg-purple-100 text-purple-800' :
-            currentUser.role === 2 ? 'bg-amber-100 text-amber-800' :
+            role === 3 ? 'bg-purple-100 text-purple-800' :
+            role === 2 ? 'bg-amber-100 text-amber-800' :
             'bg-forest-100 text-forest-800')}>
-            {currentUser.role === 3 ? '👑 Admin' : currentUser.role === 2 ? '🏪 Satıcı' : '🛒 Alıcı'}
+            {role === 3 ? '👑 Admin' : role === 2 ? '🏪 Satıcı' : '🛒 Alıcı'}
           </span>
         </div>
       </div>
 
-      {/* Tabs */}
       <div className="flex gap-1 mb-6 bg-earth-100/60 p-1 rounded-2xl w-fit">
         {TABS.map(t => (
           <button key={t} onClick={() => setTab(t)}
             className={clsx('flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all',
               tab === t ? 'bg-white text-bark shadow-sm' : 'text-earth-500 hover:text-earth-700')}>
-            {t === 'Profil'   && <User size={14} />}
+            {t === 'Profil' && <User size={14} />}
             {t === 'Ünvanlar' && <MapPin size={14} />}
-            {t === 'Şifrə'    && <Lock size={14} />}
+            {t === 'Şifrə' && <Lock size={14} />}
             {t}
           </button>
         ))}
       </div>
 
-      {/* ── PROFİL ── */}
       {tab === 'Profil' && (
         <form onSubmit={handleProfileSave} className="card p-6 space-y-4 animate-fade-in">
           <h2 className="font-display font-bold text-bark">Şəxsi məlumatlar</h2>
@@ -137,11 +155,12 @@ export default function ProfilePage() {
           </div>
           <div>
             <label className="text-xs font-medium text-earth-600 mb-1 block">E-mail</label>
-            <input type="email" value={pForm.email} onChange={e => setPForm(f => ({...f, email: e.target.value}))}
-              className="input-field" required />
+            <input type="email" value={pForm.email} disabled
+              className="input-field opacity-60 cursor-not-allowed" />
+            <p className="text-[11px] text-earth-400 mt-1">E-mail dəyişdirilə bilməz</p>
           </div>
           <div>
-            <label className="text-xs font-medium text-earth-600 mb-1 block">Telefon nömrəsi</label>
+            <label className="text-xs font-medium text-earth-600 mb-1 block">Telefon</label>
             <input value={pForm.phoneNumber} onChange={e => setPForm(f => ({...f, phoneNumber: e.target.value}))}
               className="input-field" placeholder="+994 50 000 00 00" />
           </div>
@@ -155,7 +174,6 @@ export default function ProfilePage() {
         </form>
       )}
 
-      {/* ── ÜNVANLAR ── */}
       {tab === 'Ünvanlar' && (
         <div className="animate-fade-in space-y-3">
           <div className="flex justify-end">
@@ -170,52 +188,49 @@ export default function ProfilePage() {
               <p className="font-medium">Hələ ünvan əlavə etməmisiniz</p>
             </div>
           ) : (
-            addresses.map(addr => (
-              <div key={addr.addressId}
-                className={clsx('card p-4 flex items-start gap-4',
-                  addr.isDefault && 'border-forest-200 bg-forest-50/30')}>
-                <div className="w-9 h-9 rounded-xl bg-earth-100 flex items-center justify-center flex-shrink-0">
-                  <MapPin size={16} className="text-earth-500" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-0.5">
-                    <p className="font-medium text-bark text-sm">{addr.title}</p>
-                    {addr.isDefault && (
-                      <span className="badge bg-forest-100 text-forest-700 text-[10px]">Əsas</span>
-                    )}
+            addresses.map(addr => {
+              const aId = addr.AddressId ?? addr.addressId;
+              const isDefault = addr.IsDefault ?? addr.isDefault;
+              return (
+                <div key={aId}
+                  className={clsx('card p-4 flex items-start gap-4',
+                    isDefault && 'border-forest-200 bg-forest-50/30')}>
+                  <div className="w-9 h-9 rounded-xl bg-earth-100 flex items-center justify-center flex-shrink-0">
+                    <MapPin size={16} className="text-earth-500" />
                   </div>
-                  <p className="text-sm text-earth-600">{addr.region}, {addr.city}</p>
-                  <p className="text-xs text-earth-400">{addr.addressLine}</p>
-                </div>
-                <div className="flex items-center gap-1 flex-shrink-0">
-                  {!addr.isDefault && (
-                    <button onClick={() => setDefault(addr.addressId)}
-                      className="text-xs text-forest-600 hover:text-forest-800 px-2 py-1 rounded-lg hover:bg-forest-50 transition-colors">
-                      Əsas et
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-0.5">
+                      <p className="font-medium text-bark text-sm">{addr.Title ?? addr.title}</p>
+                      {isDefault && (
+                        <span className="badge bg-forest-100 text-forest-700 text-[10px]">Əsas</span>
+                      )}
+                    </div>
+                    <p className="text-sm text-earth-600">{addr.Region ?? addr.region}, {addr.City ?? addr.city}</p>
+                    <p className="text-xs text-earth-400">{addr.AddressLine ?? addr.addressLine}</p>
+                  </div>
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <button onClick={() => openEditAddr(addr)}
+                      className="w-7 h-7 rounded-lg bg-earth-100 flex items-center justify-center hover:bg-earth-200 transition-colors">
+                      <Edit2 size={12} />
                     </button>
-                  )}
-                  <button onClick={() => openEditAddr(addr)}
-                    className="w-7 h-7 rounded-lg bg-earth-100 flex items-center justify-center hover:bg-earth-200 transition-colors">
-                    <Edit2 size={12} />
-                  </button>
-                  <button onClick={() => deleteAddr(addr.addressId)}
-                    className="w-7 h-7 rounded-lg bg-red-50 flex items-center justify-center hover:bg-red-100 text-red-500 transition-colors">
-                    <Trash2 size={12} />
-                  </button>
+                    <button onClick={() => deleteAddr(aId)}
+                      className="w-7 h-7 rounded-lg bg-red-50 flex items-center justify-center hover:bg-red-100 text-red-500 transition-colors">
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       )}
 
-      {/* ── ŞİFRƏ ── */}
       {tab === 'Şifrə' && (
         <form onSubmit={handlePasswordSave} className="card p-6 space-y-4 animate-fade-in">
           <h2 className="font-display font-bold text-bark">Şifrəni dəyiş</h2>
           {[
             ['current', 'Cari şifrə'],
-            ['next',    'Yeni şifrə'],
+            ['next', 'Yeni şifrə'],
             ['confirm', 'Yeni şifrəni təkrar'],
           ].map(([k, label]) => (
             <div key={k}>
@@ -234,7 +249,6 @@ export default function ProfilePage() {
         </form>
       )}
 
-      {/* Address Modal */}
       <Modal open={addrModal} onClose={() => setAddrModal(false)}
         title={editAddr ? 'Ünvanı redaktə et' : 'Yeni ünvan'} size="sm">
         <form onSubmit={handleAddrSave} className="space-y-3">
@@ -253,7 +267,7 @@ export default function ProfilePage() {
             </div>
           </div>
           <div>
-            <label className="text-xs text-earth-500 mb-1 block">Qəsəbə / Küçə</label>
+            <label className="text-xs text-earth-500 mb-1 block">Qəsəbə/Küçə</label>
             <input value={aForm.city} onChange={e => setAForm(f => ({...f, city: e.target.value}))}
               className="input-field" placeholder="Binəqədi, Zabrat..." required />
           </div>

@@ -1,34 +1,57 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Trash2, Plus, Minus, ShoppingBag, MapPin, ChevronRight } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useApp } from '../context/AppContextAPI';
+import { useToast } from '../components/shared/Toast';
 import { Modal, Empty } from '../components/shared/UI';
-import { PAYMENT_METHODS, REGIONS } from '../data/mockData';
+import { productsApi, addressesApi } from '../services/api';
+import { clsx } from 'clsx';
+
+const PAYMENT_METHODS = [
+  { id: 'cash_on_delivery', label: 'Qapıda ödə', icon: '💵' },
+  { id: 'card', label: 'Kartla', icon: '💳' },
+];
+
+const REGIONS = ['Bakı', 'Gəncə', 'Sumqayıt', 'Lənkəran', 'Şirvan', 'Mingəçevir', 'Naxçıvan', 'Şəki', 'Quba', 'Qəbələ', 'İsmayıllı', 'Şamaxı', 'Ağdaş', 'Digər'];
 
 export default function CartPage() {
-  const { getCart, products, vendors, updateCartQty, removeFromCart, currentUser, placeOrder, getMyAddresses, addAddress } = useApp();
+  const { getCart, updateCartQty, removeFromCart, currentUser,
+          placeOrder, fetchMyAddresses, getMyAddresses, addAddress } = useApp();
   const navigate = useNavigate();
+  const toast = useToast();
 
-  const cart = getCart();
-  const [step, setStep] = useState('cart'); // cart | checkout | success
+  const [step, setStep] = useState('cart');
   const [lastOrder, setLastOrder] = useState(null);
-  const [payMethod, setPayMethod] = useState('card');
+  const [payMethod, setPayMethod] = useState('cash_on_delivery');
   const [note, setNote] = useState('');
   const [showAddrModal, setShowAddrModal] = useState(false);
   const [selectedAddr, setSelectedAddr] = useState(null);
-  const [addrForm, setAddrForm] = useState({ title: 'Ev', region: 'Bakı', city: '', addressLine: '' });
   const [loading, setLoading] = useState(false);
+  const [enriched, setEnriched] = useState([]);
+  const [loadingProducts, setLoadingProducts] = useState(false);
 
+  const [addrForm, setAddrForm] = useState({ title: 'Ev', region: 'Bakı', city: '', addressLine: '', postalCode: '' });
+
+  const cart = getCart();
   const addresses = getMyAddresses();
 
-  const enriched = cart.map(item => {
-    const prod = products.find(p => p.productId === item.productId);
-    const vend = vendors.find(v => v.vendorId === prod?.vendorId);
-    return { ...item, product: prod, vendor: vend };
-  }).filter(i => i.product);
+  useEffect(() => {
+    if (currentUser) fetchMyAddresses();
+  }, [currentUser]);
 
-  const total = enriched.reduce((s, i) => s + i.product.price * i.quantity, 0);
-  const shipping = [...new Set(enriched.map(i => i.product.shippingFee))].reduce((a,b) => a+b, 0);
+  useEffect(() => {
+    if (!cart.length) { setEnriched([]); return; }
+    setLoadingProducts(true);
+    Promise.all(
+      cart.map(item =>
+        productsApi.get(item.productId)
+          .then(data => ({ ...item, product: data.product || data }))
+          .catch(() => null)
+      )
+    )
+      .then(results => setEnriched(results.filter(Boolean)))
+      .finally(() => setLoadingProducts(false));
+  }, [cart.length]);
 
   if (!currentUser) return (
     <div className="max-w-xl mx-auto px-4 py-20 text-center">
@@ -53,38 +76,48 @@ export default function CartPage() {
     </div>
   );
 
-  if (cart.length === 0) return (
+  if (!cart.length) return (
     <div className="max-w-xl mx-auto px-4 py-20 text-center">
       <Empty icon="🛒" message="Səbətiniz boşdur" sub="Məhsulları kəşf edin və əlavə edin" />
       <button onClick={() => navigate('/')} className="btn-primary mt-4">Mağazaya get</button>
     </div>
   );
 
-  const handleAddAddress = (e) => {
+  const total = enriched.reduce((s, i) => {
+    const price = Number(i.product?.Price ?? i.product?.price ?? 0);
+    return s + price * i.quantity;
+  }, 0);
+
+  const shipping = [...new Set(enriched.map(i => Number(i.product?.ShippingFee ?? i.product?.shippingFee ?? 0)))]
+    .reduce((a, b) => a + b, 0);
+
+  const handleAddAddress = async (e) => {
     e.preventDefault();
-    const addr = addAddress(addrForm);
-    setSelectedAddr(addr.addressId);
-    setShowAddrModal(false);
+    const res = await addAddress(addrForm);
+    if (res.ok) {
+      setSelectedAddr(res.addressId);
+      toast.success('Ünvan əlavə edildi');
+      setShowAddrModal(false);
+    } else {
+      toast.error(res.error || 'Xəta baş verdi');
+    }
   };
 
   const handleOrder = async () => {
-    if (!selectedAddr && addresses.length > 0) {
-      setSelectedAddr(addresses[0].addressId);
-    }
-    const addr = addresses.find(a => a.addressId === selectedAddr) || addresses[0];
-    if (!addr && addresses.length === 0) {
-      setShowAddrModal(true); return;
-    }
+    const addr = addresses.find(a => a.AddressId === selectedAddr || a.addressId === selectedAddr)
+      || addresses[0];
+    if (!addr) { setShowAddrModal(true); return; }
+
     setLoading(true);
-    await new Promise(r => setTimeout(r, 600));
-    const res = placeOrder({
-      addressId: addr?.addressId,
-      deliverySnapshot: addr ? JSON.stringify(addr) : null,
+    const res = await placeOrder({
+      addressId: addr.AddressId ?? addr.addressId,
+      deliverySnapshot: JSON.stringify(addr),
       paymentMethod: payMethod,
       note,
     });
     setLoading(false);
     if (res.ok) { setLastOrder(res.orderNumber); setStep('success'); }
+    else toast.error(res.error || 'Sifariş zamanı xəta baş verdi');
   };
 
   return (
@@ -92,61 +125,77 @@ export default function CartPage() {
       <h1 className="font-display text-2xl font-bold text-bark mb-6">Səbət</h1>
 
       <div className="grid lg:grid-cols-3 gap-6">
-        {/* Cart items */}
         <div className="lg:col-span-2 space-y-3">
-          {enriched.map(({ cartItemId, product, quantity, vendor }) => (
-            <div key={product.productId} className="card p-4 flex gap-4 items-center animate-fade-in">
-              <div className="w-16 h-16 rounded-xl overflow-hidden bg-earth-50 flex-shrink-0">
-                {product.images?.[0]
-                  ? <img src={product.images[0]} alt={product.name} className="w-full h-full object-cover" />
-                  : <div className="w-full h-full flex items-center justify-center text-2xl">🌿</div>
-                }
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-[11px] text-earth-400">{vendor?.storeName}</p>
-                <p className="font-medium text-bark text-sm truncate">{product.name}</p>
-                <p className="text-earth-500 text-xs">{product.price} ₼/{product.unit}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button onClick={() => updateCartQty(product.productId, +(quantity - (product.minOrderQty||1)).toFixed(3))}
-                  className="w-7 h-7 rounded-lg bg-earth-100 flex items-center justify-center hover:bg-earth-200 transition-colors">
-                  <Minus size={12} />
-                </button>
-                <span className="text-sm font-medium w-10 text-center">{quantity}</span>
-                <button onClick={() => updateCartQty(product.productId, +(quantity + (product.minOrderQty||1)).toFixed(3))}
-                  className="w-7 h-7 rounded-lg bg-earth-100 flex items-center justify-center hover:bg-earth-200 transition-colors">
-                  <Plus size={12} />
-                </button>
-              </div>
-              <div className="text-right min-w-[60px]">
-                <p className="font-bold text-bark text-sm">{(product.price * quantity).toFixed(2)} ₼</p>
-              </div>
-              <button onClick={() => removeFromCart(product.productId)}
-                className="text-earth-300 hover:text-red-500 transition-colors ml-1">
-                <Trash2 size={16} />
-              </button>
-            </div>
-          ))}
+          {loadingProducts ? (
+            [...Array(cart.length)].map((_, i) => (
+              <div key={i} className="card p-4 h-20 animate-pulse bg-earth-50" />
+            ))
+          ) : enriched.map(({ productId, product, quantity }) => {
+            const name = product?.Name ?? product?.name ?? '';
+            const price = Number(product?.Price ?? product?.price ?? 0);
+            const unit = product?.Unit ?? product?.unit ?? '';
+            const image = product?.PrimaryImage ?? product?.images?.[0];
+            const storeName = product?.StoreName ?? product?.storeName ?? '';
+            const minQty = Number(product?.MinOrderQty ?? product?.minOrderQty ?? 1);
 
-          {/* Checkout form */}
+            return (
+              <div key={productId} className="card p-4 flex gap-4 items-center animate-fade-in">
+                <div className="w-16 h-16 rounded-xl overflow-hidden bg-earth-50 flex-shrink-0">
+                  {image
+                    ? <img src={image} alt={name} className="w-full h-full object-cover" />
+                    : <div className="w-full h-full flex items-center justify-center text-2xl">🌿</div>
+                  }
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-[11px] text-earth-400">{storeName}</p>
+                  <p className="font-medium text-bark text-sm truncate">{name}</p>
+                  <p className="text-earth-500 text-xs">{price.toFixed(2)} ₼/{unit}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => updateCartQty(productId, +(quantity - minQty).toFixed(3))}
+                    className="w-7 h-7 rounded-lg bg-earth-100 flex items-center justify-center hover:bg-earth-200 transition-colors">
+                    <Minus size={12} />
+                  </button>
+                  <span className="text-sm font-medium w-10 text-center">{quantity}</span>
+                  <button onClick={() => updateCartQty(productId, +(quantity + minQty).toFixed(3))}
+                    className="w-7 h-7 rounded-lg bg-earth-100 flex items-center justify-center hover:bg-earth-200 transition-colors">
+                    <Plus size={12} />
+                  </button>
+                </div>
+                <div className="text-right min-w-[60px]">
+                  <p className="font-bold text-bark text-sm">{(price * quantity).toFixed(2)} ₼</p>
+                </div>
+                <button onClick={() => removeFromCart(productId)}
+                  className="text-earth-300 hover:text-red-500 transition-colors ml-1">
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            );
+          })}
+
           {step === 'checkout' && (
             <div className="card p-5 animate-slide-up space-y-4">
               <h3 className="font-display font-bold text-bark">Çatdırılma ünvanı</h3>
 
               {addresses.length > 0 ? (
                 <div className="space-y-2">
-                  {addresses.map(addr => (
-                    <label key={addr.addressId} className={`flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-colors ${
-                      (selectedAddr || addresses[0]?.addressId) === addr.addressId ? 'border-forest-400 bg-forest-50' : 'border-earth-100 hover:border-earth-200'
-                    }`}>
-                      <input type="radio" name="addr" value={addr.addressId} checked={(selectedAddr || addresses[0]?.addressId) === addr.addressId}
-                        onChange={() => setSelectedAddr(addr.addressId)} className="accent-forest-600" />
-                      <div>
-                        <p className="text-sm font-medium text-bark">{addr.title} — {addr.region}, {addr.city}</p>
-                        <p className="text-xs text-earth-500">{addr.addressLine}</p>
-                      </div>
-                    </label>
-                  ))}
+                  {addresses.map(addr => {
+                    const aId = addr.AddressId ?? addr.addressId;
+                    const active = (selectedAddr ?? (addresses[0]?.AddressId ?? addresses[0]?.addressId)) === aId;
+                    return (
+                      <label key={aId} className={clsx('flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-colors',
+                        active ? 'border-forest-400 bg-forest-50' : 'border-earth-100 hover:border-earth-200')}>
+                        <input type="radio" name="addr" value={aId} checked={active}
+                          onChange={() => setSelectedAddr(aId)} className="accent-forest-600" />
+                        <div>
+                          <p className="text-sm font-medium text-bark">
+                            {addr.Title ?? addr.title} — {addr.Region ?? addr.region}, {addr.City ?? addr.city}
+                          </p>
+                          <p className="text-xs text-earth-500">{addr.AddressLine ?? addr.addressLine}</p>
+                        </div>
+                      </label>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="text-sm text-earth-500">Hələ ünvan əlavə etməmisiniz</p>
@@ -160,9 +209,8 @@ export default function CartPage() {
                 <label className="text-xs font-medium text-earth-600 mb-1 block">Ödəniş üsulu</label>
                 <div className="grid grid-cols-2 gap-2">
                   {PAYMENT_METHODS.map(m => (
-                    <label key={m.id} className={`flex items-center gap-2 p-3 rounded-xl border-2 cursor-pointer transition-colors ${
-                      payMethod === m.id ? 'border-forest-400 bg-forest-50' : 'border-earth-100 hover:border-earth-200'
-                    }`}>
+                    <label key={m.id} className={clsx('flex items-center gap-2 p-3 rounded-xl border-2 cursor-pointer transition-colors',
+                      payMethod === m.id ? 'border-forest-400 bg-forest-50' : 'border-earth-100 hover:border-earth-200')}>
                       <input type="radio" name="pay" value={m.id} checked={payMethod === m.id}
                         onChange={() => setPayMethod(m.id)} className="accent-forest-600" />
                       <span>{m.icon}</span>
@@ -182,7 +230,6 @@ export default function CartPage() {
           )}
         </div>
 
-        {/* Summary */}
         <div>
           <div className="card p-5 sticky top-24">
             <h3 className="font-display font-bold text-bark mb-4">Xülasə</h3>
@@ -194,7 +241,7 @@ export default function CartPage() {
               <div className="flex justify-between text-sm">
                 <span className="text-earth-500">Çatdırılma</span>
                 <span className={shipping === 0 ? 'text-forest-600 font-medium' : 'text-bark'}>
-                  {shipping === 0 ? 'Pulsuz' : `${shipping} ₼`}
+                  {shipping === 0 ? 'Pulsuz' : `${shipping.toFixed(2)} ₼`}
                 </span>
               </div>
               <div className="flex justify-between font-bold text-bark border-t border-earth-100 pt-2">
@@ -233,7 +280,7 @@ export default function CartPage() {
                 className="input-field" placeholder="Ev / İş" required />
             </div>
             <div>
-              <label className="text-xs text-earth-500 mb-1 block">Rayon/Şəhər</label>
+              <label className="text-xs text-earth-500 mb-1 block">Bölgə</label>
               <select value={addrForm.region} onChange={e => setAddrForm(f => ({...f, region: e.target.value}))}
                 className="input-field">
                 {REGIONS.map(r => <option key={r} value={r}>{r}</option>)}
