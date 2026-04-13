@@ -1,57 +1,51 @@
 const sql = require('mssql');
 require('dotenv').config();
 
-// ── Windows Authentication yoxsa SQL Authentication? ───────────
-// .env-də DB_WINDOWS_AUTH=true yazılıbsa → Windows Auth
-// Yazılmayıbsa və ya false-dursa → SQL Auth (user/password)
 const useWindowsAuth = process.env.DB_WINDOWS_AUTH === 'true';
 
-// ── Bağlantı konfiqurasiyası ───────────────────────────────────
+// Server adını düzgün qur: localhost\SQLEXPRESS
+const serverName = process.env.DB_INSTANCE
+  ? `${process.env.DB_SERVER}\\${process.env.DB_INSTANCE}`
+  : process.env.DB_SERVER || 'localhost';
+
 let config;
 
 if (useWindowsAuth) {
-  // Windows Authentication — user/password lazım deyil
-  // Node.js prosesi Windows-da cari istifadəçi adından qoşulur
   config = {
-    server:   process.env.DB_SERVER || 'localhost',
-    database: process.env.DB_NAME   || 'KenddanAz',
-    driver:   'msnodesqlv8',
+    server: serverName,
+    database: process.env.DB_NAME || 'KenddanAz',
+    driver: 'msnodesqlv8',
     options: {
-      trustedConnection:      true,   // Windows Auth əsası
+      trustedConnection: true,
       trustServerCertificate: true,
-      enableArithAbort:       true,
-      instanceName: process.env.DB_INSTANCE || undefined,
-      // SQL Server Express üçün instance adı: 'SQLEXPRESS'
-      // Default instance üçün boş buraxın
+      enableArithAbort: true,
     },
     pool: {
-      max:               10,
-      min:               0,
+      max: 10,
+      min: 0,
       idleTimeoutMillis: 30000,
     },
   };
 } else {
-  // SQL Server Authentication — user + password lazımdır
   config = {
-    server:   process.env.DB_SERVER   || 'localhost',
-    port:     parseInt(process.env.DB_PORT || '1433'),
-    database: process.env.DB_NAME     || 'KenddanAz',
-    user:     process.env.DB_USER,
+    server: serverName,
+    port: parseInt(process.env.DB_PORT || '1433'),
+    database: process.env.DB_NAME || 'KenddanAz',
+    user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     options: {
-      encrypt:                false,
+      encrypt: false,
       trustServerCertificate: true,
-      enableArithAbort:       true,
+      enableArithAbort: true,
     },
     pool: {
-      max:               10,
-      min:               0,
+      max: 10,
+      min: 0,
       idleTimeoutMillis: 30000,
     },
   };
 }
 
-// ── Singleton pool ─────────────────────────────────────────────
 let pool = null;
 
 async function getPool() {
@@ -60,11 +54,8 @@ async function getPool() {
       pool = await sql.connect(config);
 
       const authMode = useWindowsAuth ? 'Windows Auth' : 'SQL Auth';
-      const instance = config.options?.instanceName
-        ? `\\${config.options.instanceName}` : '';
       console.log(
-        `✅ MSSQL bağlantısı quruldu → ` +
-        `${config.server}${instance}/${config.database} [${authMode}]`
+        `✅ MSSQL bağlantısı quruldu → ${config.server}/${config.database} [${authMode}]`
       );
 
       pool.on('error', (err) => {
@@ -74,7 +65,6 @@ async function getPool() {
     } catch (err) {
       console.error('❌ MSSQL bağlantı xətası:', err.message);
 
-      // Windows Auth-da ən çox görülən xətalara izah
       if (useWindowsAuth) {
         if (err.message.includes('msnodesqlv8')) {
           console.error(
@@ -85,8 +75,9 @@ async function getPool() {
         if (err.message.includes('Login failed')) {
           console.error(
             '\n⚠️  Windows hesabınızın SQL Server-ə girişi yoxdur.\n' +
-            '   SSMS-də: Security → Logins → New Login → ' +
-            'Windows authentication seçin, DB_NAME-ə db_owner verin.\n'
+            '   SSMS-də: Security → Logins → New Login →\n' +
+            '   Windows authentication → "Hasan\\hasan" seçin,\n' +
+            '   KenddanAz DB-sinə db_owner icazəsi verin.\n'
           );
         }
       }
@@ -96,31 +87,38 @@ async function getPool() {
   return pool;
 }
 
-// ── Yardımçı: parametrli sorğu icra et ───────────────────────
 async function query(queryStr, params = {}) {
-  const p       = await getPool();
+  const p = await getPool();
   const request = p.request();
 
-  Object.entries(params).forEach(([key, { type, value }]) => {
-    request.input(key, type, value);
+  Object.entries(params).forEach(([key, val]) => {
+    // Əgər { type, value } formatındadırsa → misc.js üslubu
+    if (val !== null && typeof val === 'object' && 'type' in val && 'value' in val) {
+      request.input(key, val.type, val.value);
+    } else {
+      // Sadə dəyər → admin.js / auth.js / products.js üslubu
+      request.input(key, val);
+    }
   });
 
   return request.query(queryStr);
 }
 
-// ── Yardımçı: stored procedure çağır ─────────────────────────
 async function execute(procName, params = {}) {
-  const p       = await getPool();
+  const p = await getPool();
   const request = p.request();
 
-  Object.entries(params).forEach(([key, { type, value }]) => {
-    request.input(key, type, value);
+  Object.entries(params).forEach(([key, val]) => {
+    if (val !== null && typeof val === 'object' && 'type' in val && 'value' in val) {
+      request.input(key, val.type, val.value);
+    } else {
+      request.input(key, val);
+    }
   });
 
   return request.execute(procName);
 }
 
-// ── Bağlantı sınağı ───────────────────────────────────────────
 async function testConnection() {
   try {
     const result = await query(

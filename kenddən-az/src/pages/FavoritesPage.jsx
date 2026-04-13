@@ -1,0 +1,125 @@
+import { useNavigate } from 'react-router-dom';
+import { Heart, ShoppingCart, Star } from 'lucide-react';
+import { useState } from 'react';
+import { useApp } from '../context/AppContextAPI';
+import { useToast } from '../components/shared/Toast';
+import { Empty } from '../components/shared/UI';
+import { clsx } from 'clsx';
+
+export default function FavoritesPage() {
+  const { currentUser, favorites, toggleFavorite, products, vendors, addToCart } = useApp();
+  const navigate = useNavigate();
+  const toast = useToast();
+
+  if (!currentUser) { navigate('/auth'); return null; }
+
+  const myFavIds  = favorites[currentUser.userId] || [];
+  const favProds  = products.filter(p => myFavIds.includes(p.productId) && p.status === 1);
+
+  const handleRemove = (productId) => {
+    toggleFavorite(productId);
+    toast.info('Seçilmişlərdən çıxarıldı');
+  };
+
+  const handleAddCart = (e, productId, minQty) => {
+    e.stopPropagation();
+    addToCart(productId, minQty || 1);
+    toast.success('Səbətə əlavə edildi');
+  };
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 py-8">
+      <div className="flex items-center gap-3 mb-6">
+        <div className="w-10 h-10 rounded-xl bg-red-100 flex items-center justify-center">
+          <Heart size={18} className="text-red-500 fill-red-500" />
+        </div>
+        <div>
+          <h1 className="font-display text-2xl font-bold text-bark">Seçilmişlər</h1>
+          <p className="text-earth-500 text-sm">{favProds.length} məhsul</p>
+        </div>
+      </div>
+
+      {favProds.length === 0 ? (
+        <div className="text-center py-20">
+          <Heart size={48} className="mx-auto mb-3 text-earth-200" />
+          <p className="font-display text-lg font-bold text-bark mb-1">Seçilmiş məhsul yoxdur</p>
+          <p className="text-earth-400 text-sm mb-5">Bəyəndiyiniz məhsulları ürək işarəsi ilə əlavə edin</p>
+          <button onClick={() => navigate('/')} className="btn-primary">Mağazaya bax</button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          {favProds.map(product => {
+            const vendor = vendors.find(v => v.vendorId === product.vendorId);
+            return (
+              <div key={product.productId}
+                onClick={() => navigate(`/product/${product.productId}`)}
+                className="card overflow-hidden cursor-pointer group hover:shadow-md transition-all duration-200 hover:-translate-y-0.5 animate-fade-in">
+                <div className="aspect-square overflow-hidden bg-earth-50 relative">
+                  {product.images?.[0]
+                    ? <img src={product.images[0]} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                    : <div className="w-full h-full flex items-center justify-center text-4xl">🌿</div>
+                  }
+                  <button
+                    onClick={(e) => { e.stopPropagation(); handleRemove(product.productId); }}
+                    className="absolute top-2 right-2 w-8 h-8 bg-white/90 rounded-full flex items-center justify-center shadow-sm hover:scale-110 transition-transform">
+                    <Heart size={15} className="text-red-500 fill-red-500" />
+                  </button>
+                </div>
+                <div className="p-3">
+                  <p className="text-[11px] text-earth-400 truncate">{vendor?.storeName}</p>
+                  <h3 className="font-medium text-bark text-sm leading-tight line-clamp-2 mb-2">{product.name}</h3>
+                  <div className="flex items-center gap-1 mb-2">
+                    <Star size={11} className="text-amber-400 fill-amber-400" />
+                    <span className="text-[11px] text-earth-500">
+                      {product.averageRating?.toFixed(1) || '—'} ({product.totalReviews})
+                    </span>
+                  </div>
+                  <div className="flex items-end justify-between">
+                    <div>
+                      <span className="font-display font-bold text-bark text-lg">{product.price} ₼</span>
+                      <span className="text-[11px] text-earth-400">/{product.unit}</span>
+                    </div>
+                    <button
+                      onClick={(e) => handleAddCart(e, product.productId, product.minOrderQty)}
+                      className="w-8 h-8 rounded-lg bg-forest-100 hover:bg-forest-600 hover:text-white text-forest-700 flex items-center justify-center transition-all duration-200">
+                      <ShoppingCart size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Heart button component - reusable across product cards and product page
+export function FavoriteButton({ productId, className = '' }) {
+  const { currentUser, favorites, toggleFavorite } = useApp();
+  const navigate = useNavigate();
+  const toast = useToast();
+
+  const isFav = currentUser
+    ? (favorites[currentUser.userId] || []).includes(productId)
+    : false;
+
+  const handleClick = (e) => {
+    e.stopPropagation();
+    if (!currentUser) { navigate('/auth'); return; }
+    toggleFavorite(productId);
+    toast.success(isFav ? 'Seçilmişlərdən çıxarıldı' : 'Seçilmişlərə əlavə edildi');
+  };
+
+  return (
+    <button onClick={handleClick}
+      className={clsx(
+        'w-8 h-8 rounded-full flex items-center justify-center transition-all duration-200',
+        isFav ? 'bg-red-100' : 'bg-white/90',
+        className
+      )}>
+      <Heart size={15} className={clsx('transition-all', isFav ? 'text-red-500 fill-red-500 scale-110' : 'text-earth-400')} />
+    </button>
+  );
+}
