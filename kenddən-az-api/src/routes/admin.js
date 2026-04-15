@@ -109,4 +109,48 @@ router.patch('/payouts/:id', ...adminOnly, async (req, res) => {
   } catch(err) { res.status(500).json({ error:'Server xətası' }); }
 });
 
+// GET /api/admin/categories
+router.get('/categories', ...adminOnly, async (req, res) => {
+  try {
+    const result = await query('SELECT * FROM Categories ORDER BY SortOrder');
+    res.json(result.recordset);
+  } catch(err) { res.status(500).json({ error: 'Server xətası' }); }
+});
+
+// POST /api/admin/categories
+router.post('/categories', ...adminOnly, async (req, res) => {
+  try {
+    const { name, icon, sortOrder = 0 } = req.body;
+    if (!name) return res.status(400).json({ error: 'Ad tələb olunur' });
+    const result = await query(
+      `INSERT INTO Categories (Name, Icon, SortOrder, IsActive)
+       OUTPUT INSERTED.CategoryId
+       VALUES (@name, @icon, @sortOrder, 1)`,
+      { name, icon: icon || '🌿', sortOrder: parseInt(sortOrder) }
+    );
+    res.status(201).json({ ok: true, categoryId: result.recordset[0].CategoryId });
+  } catch(err) { res.status(500).json({ error: 'Server xətası' }); }
+});
+
+// PATCH /api/admin/categories/:id
+router.patch('/categories/:id', ...adminOnly, async (req, res) => {
+  try {
+    const { name, icon, sortOrder, isActive } = req.body;
+    await query(
+      `UPDATE Categories SET
+        Name      = COALESCE(@name, Name),
+        Icon      = COALESCE(@icon, Icon),
+        SortOrder = COALESCE(@sortOrder, SortOrder),
+        IsActive  = COALESCE(@isActive, IsActive)
+       WHERE CategoryId = @id`,
+      { name: name || null, icon: icon || null,
+        sortOrder: sortOrder != null ? parseInt(sortOrder) : null,
+        isActive: isActive != null ? (isActive ? 1 : 0) : null,
+        id: parseInt(req.params.id) }
+    );
+    res.json({ ok: true });
+  } catch(err) { res.status(500).json({ error: 'Server xətası' }); }
+});
+
+
 module.exports = router;

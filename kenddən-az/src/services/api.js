@@ -80,6 +80,9 @@ export const adminApi = {
   updateUser:       (id, body)     => patch(`/api/admin/users/${id}`, body),
   payouts:          ()             => get('/api/admin/payouts'),
   processPayout:    (id, status)   => patch(`/api/admin/payouts/${id}`, { status }),
+  categories:      ()             => get('/api/admin/categories'),
+  createCategory:  (body)         => post('/api/admin/categories', body),
+  updateCategory:  (id, body)     => patch(`/api/admin/categories/${id}`, body),
 };
 
 export const addressesApi = {

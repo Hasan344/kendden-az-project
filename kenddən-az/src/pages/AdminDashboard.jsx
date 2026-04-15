@@ -7,7 +7,84 @@ import { CheckCircle, XCircle } from 'lucide-react';
 import { adminApi } from '../services/api';
 import { clsx } from 'clsx';
 
-const TABS = ['Genel Baxış', 'Satıcılar', 'Məhsullar', 'Ödənişlər', 'İstifadəçilər'];
+// ── AdminCategories komponenti — top-level ────────────────────
+function AdminCategories() {
+  const [cats, setCats] = useState([]);
+  const [form, setForm] = useState({ name: '', icon: '', sortOrder: 0 });
+
+  useEffect(() => {
+    adminApi.categories().then(data => setCats(Array.isArray(data) ? data : []));
+  }, []);
+
+  const handleAdd = async () => {
+    if (!form.name) return;
+    await adminApi.createCategory(form);
+    const updated = await adminApi.categories();
+    setCats(Array.isArray(updated) ? updated : []);
+    setForm({ name: '', icon: '', sortOrder: 0 });
+  };
+
+  const handleToggle = async (cat) => {
+    await adminApi.updateCategory(cat.CategoryId, { isActive: !cat.IsActive });
+    setCats(prev => prev.map(c =>
+      c.CategoryId === cat.CategoryId ? { ...c, IsActive: !c.IsActive } : c
+    ));
+  };
+
+  return (
+    <div className="animate-fade-in">
+      <div className="card p-5 mb-4">
+        <h2 className="font-display font-bold text-bark mb-4">Yeni kateqoriya əlavə et</h2>
+        <div className="flex gap-2">
+          <input
+            placeholder="Ad (məs: Meyvələr)"
+            value={form.name}
+            onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+            className="input-field flex-1"
+          />
+          <input
+            placeholder="İkon 🍎"
+            value={form.icon}
+            onChange={e => setForm(f => ({ ...f, icon: e.target.value }))}
+            className="input-field w-24"
+          />
+          <input
+            type="number"
+            placeholder="Sıra"
+            value={form.sortOrder}
+            onChange={e => setForm(f => ({ ...f, sortOrder: parseInt(e.target.value) || 0 }))}
+            className="input-field w-20"
+          />
+          <button onClick={handleAdd} className="btn-primary whitespace-nowrap">Əlavə et</button>
+        </div>
+      </div>
+
+      <div className="card overflow-hidden">
+        {cats.length === 0
+          ? <Empty icon="🗂️" message="Hələ kateqoriya yoxdur" />
+          : cats.map(c => (
+            <div key={c.CategoryId} className="flex items-center gap-3 px-5 py-3 border-b border-earth-100 last:border-0">
+              <span className="text-xl">{c.Icon}</span>
+              <span className="font-medium text-bark flex-1">{c.Name}</span>
+              <span className={clsx('badge text-xs', c.IsActive ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-700')}>
+                {c.IsActive ? 'Aktiv' : 'Deaktiv'}
+              </span>
+              <button
+                onClick={() => handleToggle(c)}
+                className="btn-outline text-xs"
+              >
+                {c.IsActive ? 'Deaktiv et' : 'Aktiv et'}
+              </button>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+const TABS = ['Genel Baxış', 'Satıcılar', 'Məhsullar', 'Ödənişlər', 'İstifadəçilər', 'Kateqoriyalar'];
 
 export default function AdminDashboard() {
   const { currentUser } = useApp();
@@ -162,7 +239,6 @@ export default function AdminDashboard() {
             <StatCard label="Ümumi sifariş" value={stats.TotalOrders ?? 0} icon="📦" color="earth" />
             <StatCard label="Komissiya gəliri" value={`${Number(stats.TotalCommission ?? 0).toFixed(0)} ₼`} icon="💰" color="amber" />
           </div>
-
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <StatCard label="Gözləyən satıcı" value={stats.PendingVendors ?? 0} icon="⏳" color="amber" />
             <StatCard label="Aktiv məhsul" value={stats.ActiveProducts ?? 0} icon="🌿" color="earth" />
@@ -372,6 +448,8 @@ export default function AdminDashboard() {
           </div>
         </div>
       )}
+
+      {tab === 'Kateqoriyalar' && <AdminCategories />}
     </div>
   );
 }
