@@ -3,12 +3,14 @@ require('dotenv').config();
 
 const useWindowsAuth = process.env.DB_WINDOWS_AUTH === 'true';
 
-// Server adını düzgün qur: localhost\SQLEXPRESS
-const serverName = process.env.DB_INSTANCE
-  ? `${process.env.DB_SERVER}\\${process.env.DB_INSTANCE}`
-  : process.env.DB_SERVER || 'localhost';
-
-let config;
+let serverName;
+if (process.env.DB_INSTANCE) {
+  // Instance varsa: localhost\SQLEXPRESS formatında
+  serverName = `${process.env.DB_SERVER}\\${process.env.DB_INSTANCE}`;
+} else {
+  // Instance yoxdursa: sadəcə server adı və ya localhost
+  serverName = process.env.DB_SERVER || 'localhost';
+}
 
 if (useWindowsAuth) {
   config = {
