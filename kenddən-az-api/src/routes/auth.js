@@ -47,15 +47,39 @@ router.post('/login', async (req, res) => {
     if (!valid) return res.status(401).json({ error: 'Şifrə yanlışdır' });
 
     const token = signToken(user.UserId);
-    res.json({ token, user: { userId: user.UserId, fullName: user.FullName, email: user.Email, phoneNumber: user.PhoneNumber, role: user.Role } });
+    res.json({
+      token,
+      user: {
+        userId:      user.UserId,
+        fullName:    user.FullName,
+        email:       user.Email,
+        phoneNumber: user.PhoneNumber,
+        role:        user.Role,
+      },
+    });
   } catch (err) { console.error(err); res.status(500).json({ error: 'Server xətası' }); }
 });
 
 // GET /api/auth/me
+// ─── DÜZƏLIŞ: req.user PascalCase-dir (middleware-dən gəlir).
+//              Frontend camelCase gözləyir. Normalize edib qaytarırıq.
 router.get('/me', authenticate, async (req, res) => {
   try {
-    const vendor = await query('SELECT VendorId, StoreName, Status FROM Vendors WHERE UserId = @uid', { uid: req.user.UserId });
-    res.json({ ...req.user, vendor: vendor.recordset[0] || null });
+    const vendor = await query(
+      'SELECT VendorId, StoreName, Status FROM Vendors WHERE UserId = @uid',
+      { uid: req.user.UserId }
+    );
+    res.json({
+      user: {
+        userId:      req.user.UserId,
+        fullName:    req.user.FullName,
+        email:       req.user.Email,
+        phoneNumber: req.user.PhoneNumber,
+        role:        req.user.Role,         // ← frontend role yoxlayır
+        isActive:    req.user.IsActive,
+        vendor:      vendor.recordset[0] || null,
+      },
+    });
   } catch (err) { res.status(500).json({ error: 'Server xətası' }); }
 });
 
@@ -63,8 +87,10 @@ router.get('/me', authenticate, async (req, res) => {
 router.put('/profile', authenticate, async (req, res) => {
   try {
     const { fullName, phoneNumber } = req.body;
-    await query('UPDATE Users SET FullName=@fullName, PhoneNumber=@phone, UpdatedAt=GETUTCDATE() WHERE UserId=@uid',
-      { fullName, phone: phoneNumber || null, uid: req.user.UserId });
+    await query(
+      'UPDATE Users SET FullName=@fullName, PhoneNumber=@phone, UpdatedAt=GETUTCDATE() WHERE UserId=@uid',
+      { fullName, phone: phoneNumber || null, uid: req.user.UserId }
+    );
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: 'Server xətası' }); }
 });

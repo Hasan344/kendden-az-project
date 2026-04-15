@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContextAPI';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, ShoppingBag, Store } from 'lucide-react';
+import { clsx } from 'clsx';
 
 export default function AuthPage() {
   const [mode, setMode] = useState('login');
+  // 'buyer' | 'vendor'
+  const [registerAs, setRegisterAs] = useState('buyer');
   const [form, setForm] = useState({
     fullName: '',
     email: '',
@@ -26,7 +29,6 @@ export default function AuthPage() {
     e.preventDefault();
     setError('');
 
-    // ── Client-side validation ──────────────────────────────────
     if (mode === 'register') {
       if (!form.fullName.trim()) {
         setError('Ad Soyad tələb olunur');
@@ -55,11 +57,8 @@ export default function AuthPage() {
     try {
       let res;
       if (mode === 'login') {
-        // login(email, password) — AppContextAPI signature
         res = await login(form.email.trim(), form.password);
       } else {
-        // register(formData) — AppContextAPI signature
-        // API expects "password" field (auth.js route hashes it server-side)
         res = await register({
           fullName:    form.fullName.trim(),
           email:       form.email.trim() || undefined,
@@ -69,7 +68,12 @@ export default function AuthPage() {
       }
 
       if (res?.ok) {
-        navigate('/');
+        // Satıcı olaraq qeydiyyatdan keçibsə → mağaza qurulum səhifəsinə yönləndir
+        if (mode === 'register' && registerAs === 'vendor') {
+          navigate('/become-vendor');
+        } else {
+          navigate('/');
+        }
       } else {
         setError(res?.error || 'Xəta baş verdi. Yenidən cəhd edin.');
       }
@@ -82,49 +86,71 @@ export default function AuthPage() {
 
   const switchMode = () => {
     setMode((m) => (m === 'login' ? 'register' : 'login'));
+    setRegisterAs('buyer');
     setError('');
-    setForm({ fullName: '', email: '', phoneNumber: '', password: '' });
   };
 
   return (
-    <div className="min-h-screen bg-cream flex">
-      {/* ── Left decorative panel ─────────────────────────────── */}
-      <div className="hidden lg:flex w-96 bg-forest-800 flex-col justify-between p-10">
-        <div>
-          <h1 className="font-display text-3xl text-cream font-bold leading-tight">
-            Kənddən<br />
-            <span className="text-forest-300">.az</span>
-          </h1>
-          <p className="text-forest-200 text-sm mt-4 leading-relaxed">
-            Azərbaycanın ən böyük kənd təsərrüfatı bazar yeri.
-            Fermerdən birbaşa masanıza.
-          </p>
+    <div className="min-h-screen bg-cream flex items-center justify-center px-4 py-10">
+      <div className="w-full max-w-sm">
+        {/* Logo */}
+        <div className="text-center mb-8">
+          <span className="font-display font-bold text-3xl text-bark">
+            Kənddən<span className="text-forest-600">.az</span>
+          </span>
         </div>
 
-        <div className="space-y-4">
-          {['🍎 Quba alması', '🍯 Şamaxı balı', '🥛 Kənd pendiri', '🥚 Ev yumurtası'].map((item) => (
-            <div key={item} className="flex items-center gap-3 text-forest-200 text-sm">
-              <div className="w-1.5 h-1.5 rounded-full bg-forest-400" />
-              {item}
-            </div>
-          ))}
-        </div>
-
-        <p className="text-forest-400 text-xs">© 2026 Kənddən.az</p>
-      </div>
-
-      {/* ── Right form ────────────────────────────────────────── */}
-      <div className="flex-1 flex items-center justify-center p-6">
-        <div className="w-full max-w-sm animate-slide-up">
+        <div className="card p-6 shadow-sm">
           {/* Header */}
-          <div className="mb-8">
-            <h2 className="font-display text-2xl font-bold text-bark">
+          <div className="mb-6">
+            <h2 className="font-display font-bold text-2xl text-bark">
               {mode === 'login' ? 'Xoş gəlmisiniz' : 'Hesab yaradın'}
             </h2>
             <p className="text-earth-500 text-sm mt-1">
               {mode === 'login' ? 'Hesabınıza daxil olun' : 'Pulsuz qeydiyyatdan keçin'}
             </p>
           </div>
+
+          {/* Qeydiyyat növü seçimi (yalnız register modda) */}
+          {mode === 'register' && (
+            <div className="grid grid-cols-2 gap-2 mb-5">
+              <button
+                type="button"
+                onClick={() => setRegisterAs('buyer')}
+                className={clsx(
+                  'flex flex-col items-center gap-1.5 px-3 py-3 rounded-xl border-2 text-sm font-medium transition-all',
+                  registerAs === 'buyer'
+                    ? 'border-forest-500 bg-forest-50 text-forest-700'
+                    : 'border-earth-200 bg-white text-earth-500 hover:border-earth-300'
+                )}
+              >
+                <ShoppingBag size={20} />
+                <span>Alıcı kimi</span>
+                <span className="text-[10px] font-normal opacity-70">Məhsul al</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRegisterAs('vendor')}
+                className={clsx(
+                  'flex flex-col items-center gap-1.5 px-3 py-3 rounded-xl border-2 text-sm font-medium transition-all',
+                  registerAs === 'vendor'
+                    ? 'border-forest-500 bg-forest-50 text-forest-700'
+                    : 'border-earth-200 bg-white text-earth-500 hover:border-earth-300'
+                )}
+              >
+                <Store size={20} />
+                <span>Satıcı kimi</span>
+                <span className="text-[10px] font-normal opacity-70">Mağaza aç</span>
+              </button>
+            </div>
+          )}
+
+          {/* Satıcı info banner */}
+          {mode === 'register' && registerAs === 'vendor' && (
+            <div className="bg-forest-50 border border-forest-100 rounded-xl px-3 py-2.5 mb-4 text-xs text-forest-700">
+              🌿 Qeydiyyatdan sonra mağaza məlumatlarınızı daxil edəcəksiniz. Komissiya: <strong>10%</strong>
+            </div>
+          )}
 
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -218,7 +244,9 @@ export default function AuthPage() {
               )}
               {loading
                 ? mode === 'login' ? 'Giriş edilir...' : 'Qeydiyyat olunur...'
-                : mode === 'login' ? 'Daxil ol' : 'Qeydiyyat'}
+                : mode === 'login'
+                  ? 'Daxil ol'
+                  : registerAs === 'vendor' ? 'Satıcı hesabı yarat' : 'Qeydiyyat'}
             </button>
           </form>
 

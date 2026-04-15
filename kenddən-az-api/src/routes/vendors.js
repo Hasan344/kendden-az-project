@@ -22,6 +22,62 @@ router.get('/', async (req, res) => {
   } catch(err) { res.status(500).json({ error:'Server xətası' }); }
 });
 
+// GET /api/vendors/me — cari satıcının vendor məlumatları
+// ⚠️ /me/dashboard-dan ƏVVƏL gəlməlidir, /:id-dən ƏVVƏL gəlməlidir
+router.get('/me', authenticate, requireRole(2,3), requireOwnVendor, async (req, res) => {
+  try {
+    const vendorId = req.vendor.VendorId;
+    const result = await query(`
+      SELECT v.VendorId,v.StoreName,v.StoreSlug,v.Description,v.Region,v.Status,
+             v.VOEN,v.BankIBAN,v.LogoUrl,v.CommissionRate,v.TotalSales,v.CreatedAt
+      FROM Vendors v WHERE v.VendorId=@vid
+    `, { vid: vendorId });
+    if (!result.recordset.length) return res.status(404).json({ error:'Satıcı tapılmadı' });
+    res.json({ vendor: result.recordset[0] });
+  } catch(err) { res.status(500).json({ error:'Server xətası' }); }
+});
+
+// GET /api/vendors/me/dashboard — vendor + sifarişlər + ödənişlər
+router.get('/me/dashboard', authenticate, requireRole(2,3), requireOwnVendor, async (req, res) => {
+  try {
+    const vendorId = req.vendor.VendorId;
+
+    // Vendor məlumatları
+    const vendorResult = await query(`
+      SELECT v.VendorId,v.StoreName,v.StoreSlug,v.Description,v.Region,v.Status,
+             v.VOEN,v.BankIBAN,v.LogoUrl,v.CommissionRate,v.TotalSales,v.CreatedAt
+      FROM Vendors v WHERE v.VendorId=@vid
+    `, { vid: vendorId });
+
+    // Sifarişlər
+    const vOrders = await query(`
+      SELECT vo.VendorOrderId,vo.OrderId,vo.SubTotal,vo.CommissionAmount,vo.NetPayable,
+             vo.Status,vo.TrackingCode,vo.UpdatedAt
+      FROM VendorOrders vo WHERE vo.VendorId=@vid ORDER BY vo.UpdatedAt DESC
+    `, { vid: vendorId });
+
+    for (const vo of vOrders.recordset) {
+      const items = await query(
+        'SELECT * FROM OrderItems WHERE VendorOrderId=@void',
+        { void: vo.VendorOrderId }
+      );
+      vo.items = items.recordset;
+    }
+
+    // Ödənişlər
+    const payouts = await query(
+      'SELECT * FROM VendorPayouts WHERE VendorId=@vid ORDER BY RequestedAt DESC',
+      { vid: vendorId }
+    );
+
+    res.json({
+      vendor:       vendorResult.recordset[0] || null,  // ← artıq var
+      vendorOrders: vOrders.recordset,
+      payouts:      payouts.recordset,
+    });
+  } catch(err) { res.status(500).json({ error:'Server xətası' }); }
+});
+
 // GET /api/vendors/:id — ictimai mağaza
 router.get('/:id', async (req, res) => {
   try {
@@ -29,7 +85,8 @@ router.get('/:id', async (req, res) => {
       SELECT v.*,
         (SELECT COUNT(*) FROM Products WHERE VendorId=v.VendorId AND Status=1) AS ProductCount,
         (SELECT AVG(CAST(pr.Rating AS DECIMAL(3,2))) FROM ProductReviews pr
-          JOIN Products p ON p.ProductId=pr.ProductId WHERE p.VendorId=v.VendorId AND pr.IsApproved=1) AS AvgRating
+          JOIN Products p ON p.ProductId=pr.ProductId
+          WHERE p.VendorId=v.VendorId AND pr.IsApproved=1) AS AvgRating
       FROM Vendors v WHERE v.VendorId=@id AND v.Status=1
     `, { id:req.params.id });
     if (!r.recordset.length) return res.status(404).json({ error:'Mağaza tapılmadı' });
@@ -57,45 +114,19 @@ router.post('/register', authenticate, async (req, res) => {
       INSERT INTO Vendors (VendorId,UserId,StoreName,StoreSlug,Description,VOEN,Region,BankIBAN,Status,CommissionRate,TotalSales)
       VALUES (@vid,@uid,@name,@slug,@desc,@voen,@region,@iban,0,10,0)
     `, { vid:vendorId, uid:req.user.UserId, name:storeName, slug, desc:description||null, voen:voen||null, region, iban:bankIBAN||null });
-    // Rolunu satıcı yap
     await query('UPDATE Users SET Role=2 WHERE UserId=@uid', { uid:req.user.UserId });
     res.status(201).json({ ok:true, vendorId });
   } catch(err) { console.error(err); res.status(500).json({ error:'Server xətası' }); }
-});
-
-// GET /api/vendors/me/dashboard — satıcı paneli məlumatları
-router.get('/me/dashboard', authenticate, requireRole(2,3), requireOwnVendor, async (req, res) => {
-  try {
-    const vendorId = req.vendor.VendorId;
-    const vOrders = await query(`
-      SELECT vo.VendorOrderId,vo.OrderId,vo.SubTotal,vo.CommissionAmount,vo.NetPayable,vo.Status,vo.TrackingCode,vo.UpdatedAt
-      FROM VendorOrders vo WHERE vo.VendorId=@vid ORDER BY vo.UpdatedAt DESC
-    `, { vid:vendorId });
-    for (const vo of vOrders.recordset) {
-      const items = await query('SELECT * FROM OrderItems WHERE VendorOrderId=@void', { void:vo.VendorOrderId });
-      vo.items = items.recordset;
-    }
-    const payouts = await query('SELECT * FROM VendorPayouts WHERE VendorId=@vid ORDER BY RequestedAt DESC', { vid:vendorId });
-    res.json({ vendorOrders: vOrders.recordset, payouts: payouts.recordset });
-  } catch(err) { res.status(500).json({ error:'Server xətası' }); }
 });
 
 // PATCH /api/vendors/orders/:voId/status — status yenilə
 router.patch('/orders/:voId/status', authenticate, requireRole(2,3), async (req, res) => {
   try {
     const { status, trackingCode } = req.body;
-    if (status===undefined||status<0||status>5) return res.status(400).json({ error:'Yanlış status' });
-    if (req.user.Role===2) {
-      const own = await query(`
-        SELECT vo.VendorOrderId FROM VendorOrders vo JOIN Vendors v ON v.VendorId=vo.VendorId
-        WHERE vo.VendorOrderId=@void AND v.UserId=@uid
-      `, { void:req.params.voId, uid:req.user.UserId });
-      if (!own.recordset.length) return res.status(403).json({ error:'Bu sifariş sizə aid deyil' });
-    }
     await query(`
-      UPDATE VendorOrders SET Status=@status,TrackingCode=ISNULL(@track,TrackingCode),UpdatedAt=GETUTCDATE()
-      WHERE VendorOrderId=@void
-    `, { status:parseInt(status), track:trackingCode||null, void:req.params.voId });
+      UPDATE VendorOrders SET Status=@s, TrackingCode=ISNULL(@tc,TrackingCode), UpdatedAt=GETUTCDATE()
+      WHERE VendorOrderId=@id
+    `, { s:parseInt(status), tc:trackingCode||null, id:req.params.voId });
     res.json({ ok:true });
   } catch(err) { res.status(500).json({ error:'Server xətası' }); }
 });
@@ -104,7 +135,7 @@ router.patch('/orders/:voId/status', authenticate, requireRole(2,3), async (req,
 router.post('/payouts', authenticate, requireRole(2,3), requireOwnVendor, async (req, res) => {
   try {
     const { amount } = req.body;
-    if (!amount||amount<=0) return res.status(400).json({ error:'Məbləğ tələb olunur' });
+    if (!amount || parseFloat(amount) <= 0) return res.status(400).json({ error:'Məbləğ tələb olunur' });
     const payoutId = uuidv4();
     await query(`
       INSERT INTO VendorPayouts (PayoutId,VendorId,Amount,Status,RequestedAt)

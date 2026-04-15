@@ -76,39 +76,37 @@ export function AppProvider({ children }) {
   const fetchProducts = useCallback(async (params = {}) => {
     try {
       const data = await productsApi.list(params);
-      setProducts(data.products ?? []);
-      return data;
-    } catch { return { products: [] }; }
+      setProducts(data.products ?? data ?? []);
+    } catch {}
   }, []);
 
   const addProduct = useCallback(async (body) => {
     try {
       const data = await productsApi.create(body);
       await fetchProducts();
-      return { ok: true, ...data };
+      return { ok: true, productId: data.productId ?? data.ProductId };
     } catch (err) { return { ok: false, error: err.message }; }
   }, [fetchProducts]);
 
   const updateProduct = useCallback(async (id, body) => {
     try {
       await productsApi.update(id, body);
-      setProducts(prev => prev.map(p =>
-        (p.productId === id || p.ProductId === id) ? { ...p, ...body } : p));
+      await fetchProducts();
       return { ok: true };
     } catch (err) { return { ok: false, error: err.message }; }
-  }, []);
+  }, [fetchProducts]);
 
   const deleteProduct = useCallback(async (id) => {
     try {
       await productsApi.remove(id);
-      setProducts(prev => prev.filter(p => p.productId !== id && p.ProductId !== id));
+      setProducts(prev => prev.filter(p => (p.ProductId ?? p.productId) !== id));
       return { ok: true };
     } catch (err) { return { ok: false, error: err.message }; }
   }, []);
 
-  const addReview = useCallback(async ({ productId, rating, comment }) => {
+  const addReview = useCallback(async (productId, body) => {
     try {
-      await productsApi.addReview(productId, { rating, comment });
+      await productsApi.addReview(productId, body);
       return { ok: true };
     } catch (err) { return { ok: false, error: err.message }; }
   }, []);
@@ -117,19 +115,19 @@ export function AppProvider({ children }) {
     if (!currentUser) return [];
     const uid = currentUser.userId ?? currentUser.UserId;
     return carts[uid] || [];
-  }, [carts, currentUser]);
+  }, [currentUser, carts]);
 
-  const addToCart = useCallback((productId, quantity = 1) => {
+  const addToCart = useCallback((product, quantity = 1) => {
     if (!currentUser) return;
     const uid = currentUser.userId ?? currentUser.UserId;
+    const productId = product.ProductId ?? product.productId;
     setCarts(prev => {
       const cart = prev[uid] || [];
       const existing = cart.find(i => i.productId === productId);
       if (existing) {
-        return { ...prev, [uid]: cart.map(i => i.productId === productId
-          ? { ...i, quantity: +(i.quantity + quantity).toFixed(3) } : i) };
+        return { ...prev, [uid]: cart.map(i => i.productId === productId ? { ...i, quantity: i.quantity + quantity } : i) };
       }
-      return { ...prev, [uid]: [...cart, { productId, quantity }] };
+      return { ...prev, [uid]: [...cart, { productId, product, quantity }] };
     });
   }, [currentUser]);
 
@@ -189,11 +187,32 @@ export function AppProvider({ children }) {
 
   const getMyVendor = useCallback(() => null, []);
 
+  // ─── DÜZƏLIŞ ────────────────────────────────────────────────────────────────
+  // registerVendor uğurlu olduqda backend Users.Role-u 2-yə yeniləyir.
+  // Amma köhnə kodda setCurrentUser çağırılmırdı → role=1 qalırdı →
+  // PrivateRoute roles={[2,3]} reject edirdi → "satıcı qeydiyyatı lazımdır" mesajı.
+  //
+  // Həll: vendor register-dən sonra /api/auth/me çağırıb yenilənmiş useri alırıq.
+  // Əgər /me uğursuz olsa, role-u manual 2-yə yeniləyirik (fallback).
+  // ────────────────────────────────────────────────────────────────────────────
   const registerVendor = useCallback(async (body) => {
     try {
       await vendorsApi.register(body);
+
+      // Backend role-u 2-yə yenilədi — frontend state-i sinxronlaşdır
+      try {
+        const meData = await authApi.me();
+        const updatedUser = meData.user ?? meData;
+        setCurrentUser(updatedUser);
+      } catch {
+        // /me uğursuz olsa fallback: role-u birbaşa yenilə
+        setCurrentUser(prev => prev ? { ...prev, role: 2, Role: 2 } : prev);
+      }
+
       return { ok: true };
-    } catch (err) { return { ok: false, error: err.message }; }
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
   }, []);
 
   const fetchVendorOrders = useCallback(async () => {
