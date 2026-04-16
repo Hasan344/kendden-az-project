@@ -1,9 +1,9 @@
 import { useNavigate } from 'react-router-dom';
 import { Heart, ShoppingCart, Star } from 'lucide-react';
-import { useState } from 'react';
 import { useApp } from '../context/AppContextAPI';
 import { useToast } from '../components/shared/Toast';
 import { Empty } from '../components/shared/UI';
+import { fileUrl } from '../services/api';
 import { clsx } from 'clsx';
 
 export default function FavoritesPage() {
@@ -13,7 +13,6 @@ export default function FavoritesPage() {
 
   if (!currentUser) { navigate('/auth'); return null; }
 
-  // ✅ DÜZƏLDİLDİ: PascalCase dəstəyi əlavə edildi
   const uid = currentUser.userId ?? currentUser.UserId;
   const myFavIds  = favorites[uid] || [];
   const favProds  = products.filter(p => {
@@ -55,7 +54,6 @@ export default function FavoritesPage() {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {favProds.map(product => {
-            // ✅ DÜZƏLDİLDİ: PascalCase field-lər
             const pid = product.ProductId ?? product.productId;
             const name = product.Name ?? product.name;
             const price = Number(product.Price ?? product.price ?? 0);
@@ -72,7 +70,7 @@ export default function FavoritesPage() {
                 className="card overflow-hidden cursor-pointer group hover:shadow-md transition-all duration-200 hover:-translate-y-0.5 animate-fade-in">
                 <div className="aspect-square overflow-hidden bg-earth-50 relative">
                   {image
-                    ? <img src={image} alt={name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                    ? <img src={fileUrl(image)} alt={name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                     : <div className="w-full h-full flex items-center justify-center text-4xl">🌿</div>
                   }
                   <button
@@ -111,7 +109,7 @@ export default function FavoritesPage() {
   );
 }
 
-// Heart button component - reusable across product cards and product page
+// Heart düyməsi komponenti — məhsul kartlarında və məhsul səhifəsində istifadə olunur
 export function FavoriteButton({ productId, className = '' }) {
   const { currentUser, favorites, toggleFavorite } = useApp();
   const navigate = useNavigate();

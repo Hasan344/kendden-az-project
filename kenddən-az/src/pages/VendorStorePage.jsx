@@ -5,7 +5,7 @@ import { useApp } from '../context/AppContextAPI';
 import { useToast } from '../components/shared/Toast';
 import { Stars, Empty } from '../components/shared/UI';
 import { FavoriteButton } from './FavoritesPage';
-import { vendorsApi } from '../services/api';
+import { vendorsApi, fileUrl } from '../services/api';
 import { clsx } from 'clsx';
 
 export default function VendorStorePage() {
@@ -47,7 +47,6 @@ export default function VendorStorePage() {
     </div>
   );
 
-  const catIds = [...new Set(products.map(p => p.CategoryId ?? p.categoryId).filter(Boolean))];
   const catMap = {};
   products.forEach(p => {
     const cid = p.CategoryId ?? p.categoryId;
@@ -70,64 +69,50 @@ export default function VendorStorePage() {
     toast.success('Səbətə əlavə edildi');
   };
 
-  const storeName = vendor.StoreName ?? vendor.storeName ?? '';
-  const region = vendor.Region ?? vendor.region ?? '';
-  const description = vendor.Description ?? vendor.description ?? '';
-  const avgRating = vendor.AvgRating ?? vendor.avgRating;
-  const totalSales = Number(vendor.TotalSales ?? vendor.totalSales ?? 0);
-  const initials = storeName.slice(0, 2).toUpperCase();
+  const storeName    = vendor.StoreName   ?? vendor.storeName   ?? '';
+  const region       = vendor.Region      ?? vendor.region      ?? '';
+  const description  = vendor.Description ?? vendor.description ?? '';
+  const avgRating    = vendor.AvgRating   ?? vendor.avgRating;
+  const totalSales   = Number(vendor.TotalSales  ?? vendor.totalSales  ?? 0);
+  const productCount = vendor.ProductCount ?? vendor.productCount ?? products.length;
+  const logoUrl      = vendor.LogoUrl ?? vendor.logoUrl;
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6">
+      {/* Mağaza başlığı */}
       <div className="card p-6 mb-6">
-        <div className="flex items-start gap-5">
-          <div className="w-20 h-20 rounded-2xl bg-forest-600 flex items-center justify-center text-white font-display font-bold text-2xl flex-shrink-0">
-            {initials}
+        <div className="flex items-start gap-4">
+          <div className="w-16 h-16 rounded-2xl bg-forest-100 flex items-center justify-center text-forest-700 font-display font-bold text-2xl flex-shrink-0 overflow-hidden">
+            {logoUrl
+              ? <img src={fileUrl(logoUrl)} alt={storeName} className="w-full h-full object-cover" />
+              : (storeName.charAt(0) || 'S')}
           </div>
-          <div className="flex-1">
-            <div className="flex items-start justify-between">
-              <div>
-                <h1 className="font-display text-2xl font-bold text-bark">{storeName}</h1>
-                <div className="flex items-center gap-1.5 mt-1">
-                  <MapPin size={13} className="text-earth-400" />
-                  <span className="text-earth-500 text-sm">{region}</span>
-                  {avgRating && (
-                    <>
-                      <span className="text-earth-300">•</span>
-                      <Star size={13} className="text-amber-400 fill-amber-400" />
-                      <span className="text-earth-600 text-sm font-medium">{Number(avgRating).toFixed(1)}</span>
-                    </>
-                  )}
-                </div>
-              </div>
-              <span className="badge bg-forest-100 text-forest-800 text-xs">🟢 Aktiv</span>
+          <div className="flex-1 min-w-0">
+            <h1 className="font-display text-2xl font-bold text-bark mb-1">{storeName}</h1>
+            <div className="flex items-center gap-3 text-sm text-earth-500 mb-2 flex-wrap">
+              <span className="flex items-center gap-1">
+                <MapPin size={13} /> {region}
+              </span>
+              {avgRating && (
+                <span className="flex items-center gap-1">
+                  <Star size={13} className="text-amber-400 fill-amber-400" />
+                  {Number(avgRating).toFixed(1)}
+                </span>
+              )}
+              <span>{productCount} məhsul</span>
             </div>
-
             {description && (
-              <p className="text-earth-600 text-sm mt-3 leading-relaxed">{description}</p>
+              <p className="text-sm text-earth-600 leading-relaxed">{description}</p>
             )}
-
-            <div className="grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-earth-100">
-              {[
-                ['📦', products.length, 'Məhsul'],
-                ['⭐', avgRating ? Number(avgRating).toFixed(1) : '—', 'Reytinq'],
-                ['💰', `${totalSales.toFixed(0)} ₼`, 'Satış'],
-              ].map(([icon, val, label]) => (
-                <div key={label} className="text-center">
-                  <p className="text-lg">{icon}</p>
-                  <p className="font-display font-bold text-bark">{val}</p>
-                  <p className="text-[11px] text-earth-400">{label}</p>
-                </div>
-              ))}
-            </div>
           </div>
         </div>
       </div>
 
-      {usedCats.length > 1 && (
-        <div className="flex gap-2 mb-5 overflow-x-auto pb-1">
+      {/* Kateqoriya filtri */}
+      {usedCats.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto pb-3 mb-5 scrollbar-hide">
           <button onClick={() => setSelectedCat(null)}
-            className={clsx('flex-shrink-0 px-4 py-1.5 rounded-xl text-sm font-medium transition-all',
+            className={clsx('flex-shrink-0 flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-sm font-medium transition-all',
               !selectedCat ? 'bg-forest-600 text-white' : 'bg-white border border-earth-200 text-earth-700 hover:border-earth-300')}>
             Hamısı ({products.length})
           </button>
@@ -160,7 +145,7 @@ export default function VendorStorePage() {
                 className="card overflow-hidden cursor-pointer group hover:shadow-md transition-all duration-200 hover:-translate-y-0.5">
                 <div className="aspect-square overflow-hidden bg-earth-50 relative">
                   {image
-                    ? <img src={image} alt={name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                    ? <img src={fileUrl(image)} alt={name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                     : <div className="w-full h-full flex items-center justify-center text-4xl">🌿</div>
                   }
                   <div className="absolute top-2 right-2">
@@ -177,11 +162,11 @@ export default function VendorStorePage() {
                   </div>
                   <div className="flex items-end justify-between">
                     <div>
-                      <span className="font-display font-bold text-bark">{price.toFixed(2)} ₼</span>
+                      <span className="font-display font-bold text-bark text-lg">{price.toFixed(2)} ₼</span>
                       <span className="text-[11px] text-earth-400">/{unit}</span>
                     </div>
                     <button onClick={(e) => handleAdd(e, product)}
-                      className="w-8 h-8 rounded-lg bg-earth-100 hover:bg-forest-600 hover:text-white text-earth-700 flex items-center justify-center transition-all duration-200">
+                      className="w-8 h-8 rounded-lg bg-forest-100 hover:bg-forest-600 hover:text-white text-forest-700 flex items-center justify-center transition-all duration-200">
                       <ShoppingCart size={14} />
                     </button>
                   </div>

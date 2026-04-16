@@ -6,6 +6,15 @@ export const tokenStorage = {
   remove: ()  => localStorage.removeItem('kd_token'),
 };
 
+// ──────────────────────────────────────────────────────────────
+//  Şəkil/faylların tam URL-ni qurmaq üçün helper
+// ──────────────────────────────────────────────────────────────
+export function fileUrl(urlOrPath) {
+  if (!urlOrPath) return '';
+  if (/^https?:\/\//i.test(urlOrPath)) return urlOrPath;
+  return `${BASE}${urlOrPath.startsWith('/') ? '' : '/'}${urlOrPath}`;
+}
+
 async function request(path, options = {}) {
   const token = tokenStorage.get();
   const headers = {
@@ -17,6 +26,22 @@ async function request(path, options = {}) {
   const data = await res.json();
   if (!res.ok) {
     const err = new Error(data.error || 'API xətası');
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+async function uploadRequest(path, formData) {
+  const token = tokenStorage.get();
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    const err = new Error(data.error || 'Fayl yükləmə xətası');
     err.status = res.status;
     throw err;
   }
@@ -50,6 +75,16 @@ export const productsApi = {
   remove:     (id)          => del(`/api/products/${id}`),
   addReview:  (id, body)    => post(`/api/products/${id}/reviews`, body),
   categories: ()            => get('/api/products/categories/all'),
+
+  // Şəkillər
+  listImages:      (productId)            => get(`/api/products/${productId}/images`),
+  uploadImages:    (productId, files) => {
+    const fd = new FormData();
+    Array.from(files).forEach(f => fd.append('images', f));
+    return uploadRequest(`/api/products/${productId}/images`, fd);
+  },
+  setPrimaryImage: (productId, imageId) => patch(`/api/products/${productId}/images/${imageId}/primary`),
+  deleteImage:     (productId, imageId) => del(`/api/products/${productId}/images/${imageId}`),
 };
 
 export const ordersApi = {
@@ -65,6 +100,10 @@ export const vendorsApi = {
   me:            ()            => get('/api/vendors/me/dashboard'),
   register:      (body)        => post('/api/vendors/register', body),
   myOrders:      ()            => get('/api/vendors/me/dashboard'),
+
+  // YENİ: bir konkret vendor-sifarişin tam detalı (bildirişdən açılacaq)
+  getOrder:      (voId)        => get(`/api/vendors/me/orders/${voId}`),
+
   updateStatus:  (voId, body)  => patch(`/api/vendors/orders/${voId}/status`, body),
   requestPayout: (body)        => post('/api/vendors/payouts', body),
 };
@@ -80,9 +119,9 @@ export const adminApi = {
   updateUser:       (id, body)     => patch(`/api/admin/users/${id}`, body),
   payouts:          ()             => get('/api/admin/payouts'),
   processPayout:    (id, status)   => patch(`/api/admin/payouts/${id}`, { status }),
-  categories:      ()             => get('/api/admin/categories'),
-  createCategory:  (body)         => post('/api/admin/categories', body),
-  updateCategory:  (id, body)     => patch(`/api/admin/categories/${id}`, body),
+  categories:       ()             => get('/api/admin/categories'),
+  createCategory:   (body)         => post('/api/admin/categories', body),
+  updateCategory:   (id, body)     => patch(`/api/admin/categories/${id}`, body),
 };
 
 export const addressesApi = {

@@ -1,13 +1,15 @@
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { ShoppingCart, Heart, User, Home, Package, Store, Shield } from 'lucide-react';
+import { ShoppingCart, Heart, User, Home, Package, Store, Shield, Bell, LogOut } from 'lucide-react';
 import { useApp } from '../../context/AppContextAPI';
 import { clsx } from 'clsx';
 
 function Navbar() {
-  const { currentUser, cartCount, logout } = useApp();
+  const { currentUser, cartCount, unreadNotifCount, logout } = useApp();
   const navigate  = useNavigate();
   const location  = useLocation();
   const isActive  = (path) => location.pathname === path;
+
+  const handleLogout = () => { logout(); navigate('/'); };
 
   return (
     <header className="sticky top-0 z-50 bg-white border-b border-earth-100 shadow-sm">
@@ -42,7 +44,6 @@ function Navbar() {
             </button>
           ))}
 
-          {/* Vendor panel */}
           {currentUser?.role >= 2 && (
             <button
               onClick={() => navigate('/vendor-dashboard')}
@@ -57,7 +58,6 @@ function Navbar() {
             </button>
           )}
 
-          {/* Admin panel */}
           {currentUser?.role === 3 && (
             <button
               onClick={() => navigate('/admin')}
@@ -75,46 +75,66 @@ function Navbar() {
 
         {/* Right actions */}
         <div className="flex items-center gap-2">
-          {/* Cart */}
+          {/* Bildirişlər — YALNIZ giriş edənlərə görünür */}
+          {currentUser && (
+            <button
+              onClick={() => navigate('/notifications')}
+              title="Bildirişlər"
+              className={clsx(
+                'relative w-9 h-9 rounded-xl flex items-center justify-center transition-colors',
+                isActive('/notifications') ? 'bg-forest-50 text-forest-700' : 'hover:bg-earth-100 text-earth-600'
+              )}
+            >
+              <Bell size={18} />
+              {unreadNotifCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] rounded-full flex items-center justify-center font-bold ring-2 ring-white">
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {/* Səbət */}
           <button
             onClick={() => navigate(currentUser ? '/cart' : '/auth')}
-            className="relative w-9 h-9 flex items-center justify-center rounded-xl hover:bg-earth-50 transition-colors"
+            title="Səbət"
+            className={clsx(
+              'relative w-9 h-9 rounded-xl flex items-center justify-center transition-colors',
+              isActive('/cart') ? 'bg-forest-50 text-forest-700' : 'hover:bg-earth-100 text-earth-600'
+            )}
           >
-            <ShoppingCart size={18} className="text-earth-700" />
+            <ShoppingCart size={18} />
             {cartCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 bg-forest-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-forest-600 text-white text-[10px] rounded-full flex items-center justify-center font-bold ring-2 ring-white">
                 {cartCount > 9 ? '9+' : cartCount}
               </span>
             )}
           </button>
 
-          {/* User */}
+          {/* Profil / Giriş */}
           {currentUser ? (
-            <div className="flex items-center gap-1">
+            <>
               <button
                 onClick={() => navigate('/profile')}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-earth-50 transition-colors"
+                title="Profil"
+                className="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-earth-100 text-earth-600 transition-colors"
               >
-                <div className="w-6 h-6 rounded-full bg-forest-600 flex items-center justify-center text-white text-xs font-bold">
-                  {currentUser.fullName?.[0] ?? currentUser.FullName?.[0] ?? 'U'}
-                </div>
-                <span className="hidden sm:block text-sm text-bark font-medium max-w-[100px] truncate">
-                  {currentUser.fullName ?? currentUser.FullName}
-                </span>
+                <User size={18} />
               </button>
               <button
-                onClick={logout}
-                className="text-xs text-earth-400 hover:text-red-500 px-2 py-1 rounded-lg transition-colors"
+                onClick={handleLogout}
+                title="Çıxış"
+                className="hidden md:flex w-9 h-9 rounded-xl items-center justify-center hover:bg-red-50 hover:text-red-500 text-earth-600 transition-colors"
               >
-                Çıx
+                <LogOut size={17} />
               </button>
-            </div>
+            </>
           ) : (
             <button
               onClick={() => navigate('/auth')}
-              className="flex items-center gap-1.5 px-3 py-2 bg-forest-600 text-white rounded-xl text-sm font-medium hover:bg-forest-700 transition-colors"
+              className="btn-primary text-sm px-4 py-1.5"
             >
-              <User size={14} /> Giriş
+              Giriş
             </button>
           )}
         </div>
@@ -123,26 +143,25 @@ function Navbar() {
   );
 }
 
-// Mobile bottom nav
 function BottomNav() {
-  const { currentUser, cartCount } = useApp();
+  const { currentUser, cartCount, unreadNotifCount } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
-  const isActive = (path) => location.pathname === path;
+  const isActive = (path) => location.pathname === path || location.pathname.startsWith(path + '/');
 
   const items = [
-    { path: '/',          icon: Home,         label: 'Ana səhifə' },
-    { path: '/favorites', icon: Heart,         label: 'Sevimlilər' },
-    { path: currentUser ? '/cart' : '/auth', icon: ShoppingCart, label: 'Səbət', badge: cartCount },
-    { path: '/orders',    icon: Package,       label: 'Sifarişlər' },
-    { path: currentUser ? '/profile' : '/auth', icon: User, label: 'Profil' },
+    { path: '/',                                    icon: Home,         label: 'Ev' },
+    { path: currentUser ? '/notifications' : '/auth', icon: Bell,        label: 'Bildiriş', badge: unreadNotifCount },
+    { path: currentUser ? '/cart' : '/auth',        icon: ShoppingCart, label: 'Səbət',    badge: cartCount },
+    { path: '/orders',                              icon: Package,      label: 'Sifarişlər' },
+    { path: currentUser ? '/profile' : '/auth',     icon: User,         label: 'Profil' },
   ];
 
   return (
     <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white border-t border-earth-100 flex">
       {items.map(({ path, icon: Icon, label, badge }) => (
         <button
-          key={path + label}
+          key={label}
           onClick={() => navigate(path)}
           className={clsx(
             'flex-1 flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium transition-colors relative',
@@ -152,7 +171,7 @@ function BottomNav() {
           <div className="relative">
             <Icon size={20} />
             {badge > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 bg-forest-600 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
                 {badge > 9 ? '9+' : badge}
               </span>
             )}

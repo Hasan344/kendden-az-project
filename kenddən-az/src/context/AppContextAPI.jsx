@@ -1,10 +1,25 @@
-import { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import {
   authApi, productsApi, ordersApi, vendorsApi,
   adminApi, addressesApi, notificationsApi, tokenStorage,
 } from '../services/api';
 
 const AppContext = createContext(null);
+
+// Bildiriş sahəsini həm Pascal, həm camelCase-dən götürmək üçün
+function normalizeNotif(n) {
+  return {
+    ...n,
+    NotificationId: n.NotificationId ?? n.notificationId,
+    Type:           n.Type           ?? n.type,
+    Title:          n.Title          ?? n.title,
+    Body:           n.Body           ?? n.body,
+    EntityType:     n.EntityType     ?? n.entityType,
+    EntityId:       n.EntityId       ?? n.entityId,
+    IsRead:         (n.IsRead ?? n.isRead) ? true : false,
+    CreatedAt:      n.CreatedAt      ?? n.createdAt,
+  };
+}
 
 export function AppProvider({ children }) {
   const [currentUser,    setCurrentUser]    = useState(null);
@@ -17,6 +32,8 @@ export function AppProvider({ children }) {
   const [userAddresses,  setUserAddresses]  = useState([]);
   const [favorites,      setFavorites]      = useState({});
   const [carts,          setCarts]          = useState({});
+
+  const pollingRef = useRef(null);
 
   useEffect(() => {
     const restoreSession = async () => {
@@ -40,6 +57,34 @@ export function AppProvider({ children }) {
       .then(d => setCategories(d.categories ?? d ?? []))
       .catch(() => {});
   }, []);
+
+  // ═══════════════════════════════════════════════════════════
+  //  Bildirişlər: giriş olan kimi yüklə + 30 saniyəlik polling
+  // ═══════════════════════════════════════════════════════════
+  const fetchNotifications = useCallback(async () => {
+    if (!tokenStorage.get()) return;
+    try {
+      const data = await notificationsApi.list();
+      const list = Array.isArray(data) ? data : (data.notifications ?? []);
+      setNotifications(list.map(normalizeNotif));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser) {
+      // Çıxış → polling dayandır, siyahını təmizlə
+      if (pollingRef.current) { clearInterval(pollingRef.current); pollingRef.current = null; }
+      setNotifications([]);
+      return;
+    }
+    // İlkin yüklə
+    fetchNotifications();
+    // Hər 30 saniyədə bir yenilə
+    pollingRef.current = setInterval(fetchNotifications, 30000);
+    return () => {
+      if (pollingRef.current) { clearInterval(pollingRef.current); pollingRef.current = null; }
+    };
+  }, [currentUser, fetchNotifications]);
 
   const login = useCallback(async (email, password) => {
     try {
@@ -117,7 +162,6 @@ export function AppProvider({ children }) {
     return carts[uid] || [];
   }, [currentUser, carts]);
 
-  // ✅ DÜZƏLDİLDİ: Həm product obyekti, həm də sadəcə productId (string) qəbul edir
   const addToCart = useCallback((productOrId, quantity = 1) => {
     if (!currentUser) return;
     const uid = currentUser.userId ?? currentUser.UserId;
@@ -161,8 +205,14 @@ export function AppProvider({ children }) {
       const data = await ordersApi.place({ addressId, deliverySnapshot, paymentMethod, note, items });
       clearCart();
       await fetchMyOrders();
-      return { ok: true, orderId: data.orderId, orderNumber: data.orderNumber };
+      return {
+        ok: true,
+        orderId:     data.orderId,
+        orderNumber: data.orderNumber,
+        totalAmount: data.totalAmount,
+      };
     } catch (err) { return { ok: false, error: err.message }; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [getCart, clearCart]);
 
   const fetchMyOrders = useCallback(async () => {
@@ -211,7 +261,7 @@ export function AppProvider({ children }) {
   const fetchVendorOrders = useCallback(async () => {
     try {
       const data = await vendorsApi.myOrders();
-      setVendorOrders(data.orders ?? data.vendorOrders ?? []);
+      setVendorOrders(data.vendorOrders ?? data.orders ?? []);
     } catch {}
   }, []);
 
@@ -229,40 +279,29 @@ export function AppProvider({ children }) {
     } catch (err) { return { ok: false, error: err.message }; }
   }, []);
 
-  const requestPayout = useCallback(async (amount) => {
+  const requestPayout = useCallback(async (body) => {
     try {
-      await vendorsApi.requestPayout({ amount });
+      await vendorsApi.requestPayout(body);
       return { ok: true };
     } catch (err) { return { ok: false, error: err.message }; }
   }, []);
 
-  const approveVendor = useCallback(async (vendorId) => {
-    await adminApi.approveVendor(vendorId);
-  }, []);
+  // Admin helperləri (stub - AdminDashboard öz adminApi-dan istifadə edir)
+  const approveVendor = useCallback(async (id) => { try { await adminApi.approveVendor(id); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } }, []);
+  const blockVendor   = useCallback(async (id) => { try { await adminApi.blockVendor(id);   return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } }, []);
+  const approveProduct = useCallback(async (id) => { try { await adminApi.setProductStatus(id, 1); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } }, []);
+  const blockProduct   = useCallback(async (id) => { try { await adminApi.setProductStatus(id, 0); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } }, []);
 
-  const blockVendor = useCallback(async (vendorId) => {
-    await adminApi.blockVendor(vendorId);
-  }, []);
-
-  const approveProduct = useCallback(async (productId) => {
-    await adminApi.setProductStatus(productId, 1);
-    setProducts(prev => prev.map(p =>
-      (p.ProductId === productId || p.productId === productId) ? { ...p, Status: 1, status: 1 } : p));
-  }, []);
-
-  const blockProduct = useCallback(async (productId) => {
-    await adminApi.setProductStatus(productId, 3);
-    setProducts(prev => prev.map(p =>
-      (p.ProductId === productId || p.productId === productId) ? { ...p, Status: 3, status: 3 } : p));
-  }, []);
-
+  // Ünvanlar
   const fetchMyAddresses = useCallback(async () => {
     if (!currentUser) return;
     try {
       const data = await addressesApi.list();
-      setUserAddresses(data.addresses ?? data ?? []);
+      setUserAddresses(Array.isArray(data) ? data : (data.addresses ?? []));
     } catch {}
   }, [currentUser]);
+
+  const getMyAddresses = useCallback(() => userAddresses, [userAddresses]);
 
   const addAddress = useCallback(async (body) => {
     try {
@@ -272,16 +311,7 @@ export function AppProvider({ children }) {
     } catch (err) { return { ok: false, error: err.message }; }
   }, [fetchMyAddresses]);
 
-  const getMyAddresses = useCallback(() => userAddresses, [userAddresses]);
-
-  const fetchNotifications = useCallback(async () => {
-    if (!currentUser) return;
-    try {
-      const data = await notificationsApi.list();
-      setNotifications(data.notifications ?? data ?? []);
-    } catch {}
-  }, [currentUser]);
-
+  // Bildirişlər
   const getMyNotifications = useCallback(() => notifications, [notifications]);
 
   const markNotifRead = useCallback(async (id) => {
@@ -289,7 +319,16 @@ export function AppProvider({ children }) {
       await notificationsApi.markRead(id);
       setNotifications(prev => prev.map(n =>
         (n.NotificationId === id || n.notificationId === id)
-          ? { ...n, IsRead: true, isRead: true } : n));
+          ? { ...n, IsRead: true, isRead: true }
+          : n
+      ));
+    } catch {}
+  }, []);
+
+  const markAllNotifsRead = useCallback(async () => {
+    try {
+      await notificationsApi.readAll();
+      setNotifications(prev => prev.map(n => ({ ...n, IsRead: true, isRead: true })));
     } catch {}
   }, []);
 
@@ -310,10 +349,12 @@ export function AppProvider({ children }) {
     return (carts[uid] || []).reduce((s, i) => s + i.quantity, 0);
   })();
 
+  const unreadNotifCount = notifications.filter(n => !n.IsRead).length;
+
   const value = {
     currentUser, authLoading,
     products, categories, orders, vendorOrders,
-    notifications, userAddresses, favorites, cartCount,
+    notifications, userAddresses, favorites, cartCount, unreadNotifCount,
     login, register, logout,
     fetchProducts, addProduct, updateProduct, deleteProduct, addReview,
     getCart, addToCart, updateCartQty, removeFromCart, clearCart,
@@ -324,7 +365,7 @@ export function AppProvider({ children }) {
     setVendors: () => {}, setProducts,
     addAddress, getMyAddresses, fetchMyAddresses,
     setUserAddresses,
-    fetchNotifications, getMyNotifications, markNotifRead,
+    fetchNotifications, getMyNotifications, markNotifRead, markAllNotifsRead,
     toggleFavorite,
   };
 

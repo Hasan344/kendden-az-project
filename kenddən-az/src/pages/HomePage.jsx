@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContextAPI';
 import { useToast } from '../components/shared/Toast';
 import { FavoriteButton } from './FavoritesPage';
 import { ProductGridSkeleton } from '../components/shared/Skeletons';
+import { fileUrl } from '../services/api';
 import { clsx } from 'clsx';
 
 function ProductCard({ product }) {
@@ -37,7 +38,7 @@ function ProductCard({ product }) {
       className="card overflow-hidden cursor-pointer group hover:shadow-md transition-all duration-200 hover:-translate-y-0.5">
       <div className="aspect-square overflow-hidden bg-earth-50 relative">
         {image
-          ? <img src={image} alt={product.Name || product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+          ? <img src={fileUrl(image)} alt={product.Name || product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
           : <div className="w-full h-full flex items-center justify-center text-5xl">🌿</div>
         }
         {stock < 10 && stock > 0 && (

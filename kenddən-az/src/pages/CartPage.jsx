@@ -4,7 +4,7 @@ import { Trash2, Plus, Minus, ShoppingBag, MapPin, ChevronRight } from 'lucide-r
 import { useApp } from '../context/AppContextAPI';
 import { useToast } from '../components/shared/Toast';
 import { Modal, Empty } from '../components/shared/UI';
-import { productsApi, addressesApi } from '../services/api';
+import { productsApi, fileUrl } from '../services/api';
 import { clsx } from 'clsx';
 
 const PAYMENT_METHODS = [
@@ -142,7 +142,7 @@ export default function CartPage() {
               <div key={productId} className="card p-4 flex gap-4 items-center animate-fade-in">
                 <div className="w-16 h-16 rounded-xl overflow-hidden bg-earth-50 flex-shrink-0">
                   {image
-                    ? <img src={image} alt={name} className="w-full h-full object-cover" />
+                    ? <img src={fileUrl(image)} alt={name} className="w-full h-full object-cover" />
                     : <div className="w-full h-full flex items-center justify-center text-2xl">🌿</div>
                   }
                 </div>
@@ -276,12 +276,12 @@ export default function CartPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs text-earth-500 mb-1 block">Ad</label>
-              <input value={addrForm.title} onChange={e => setAddrForm(f => ({...f, title: e.target.value}))}
+              <input value={addrForm.title} onChange={e => setAddrForm(f => ({ ...f, title: e.target.value }))}
                 className="input-field" placeholder="Ev / İş" required />
             </div>
             <div>
               <label className="text-xs text-earth-500 mb-1 block">Bölgə</label>
-              <select value={addrForm.region} onChange={e => setAddrForm(f => ({...f, region: e.target.value}))}
+              <select value={addrForm.region} onChange={e => setAddrForm(f => ({ ...f, region: e.target.value }))}
                 className="input-field">
                 {REGIONS.map(r => <option key={r} value={r}>{r}</option>)}
               </select>
@@ -289,12 +289,12 @@ export default function CartPage() {
           </div>
           <div>
             <label className="text-xs text-earth-500 mb-1 block">Qəsəbə/Küçə</label>
-            <input value={addrForm.city} onChange={e => setAddrForm(f => ({...f, city: e.target.value}))}
+            <input value={addrForm.city} onChange={e => setAddrForm(f => ({ ...f, city: e.target.value }))}
               className="input-field" placeholder="Sabunçu, Binəqədi..." required />
           </div>
           <div>
             <label className="text-xs text-earth-500 mb-1 block">Ünvan</label>
-            <input value={addrForm.addressLine} onChange={e => setAddrForm(f => ({...f, addressLine: e.target.value}))}
+            <input value={addrForm.addressLine} onChange={e => setAddrForm(f => ({ ...f, addressLine: e.target.value }))}
               className="input-field" placeholder="Küçə 5, mənzil 12" required />
           </div>
           <button type="submit" className="btn-primary w-full">Ünvanı əlavə et</button>

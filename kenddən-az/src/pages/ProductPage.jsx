@@ -5,7 +5,7 @@ import { useApp } from '../context/AppContextAPI';
 import { useToast } from '../components/shared/Toast';
 import { Stars, Empty } from '../components/shared/UI';
 import { FavoriteButton } from './FavoritesPage';
-import { productsApi } from '../services/api';
+import { productsApi, fileUrl } from '../services/api';
 import { clsx } from 'clsx';
 
 export default function ProductPage() {
@@ -75,9 +75,11 @@ export default function ProductPage() {
   const catIcon      = product.CategoryIcon  ?? product.categoryIcon ?? '🌿';
   const pid          = product.ProductId     ?? product.productId;
 
-  const allImages = images.length > 0
+  // ── Şəkillər: ProductImages cədvəlindən + fallback köhnə sxem ──
+  const rawImages = images.length > 0
     ? images.map(i => i.ImageUrl ?? i.imageUrl)
     : (product.images || []);
+  const allImages = rawImages.map(fileUrl); // host ilə tam URL
 
   const changeQty = delta => setQty(q => Math.max(minQty, +(q + delta).toFixed(3)));
 
@@ -127,7 +129,7 @@ export default function ProductPage() {
             }
           </div>
           {allImages.length > 1 && (
-            <div className="flex gap-2">
+            <div className="flex gap-2 flex-wrap">
               {allImages.map((img, i) => (
                 <button key={i} onClick={() => setImgIdx(i)}
                   className={`w-16 h-16 rounded-xl overflow-hidden border-2 transition-colors ${i === imgIdx ? 'border-forest-500' : 'border-transparent'}`}>
@@ -162,119 +164,97 @@ export default function ProductPage() {
             onClick={() => navigate(`/vendor/${vendorId}`)}>
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-forest-100 flex items-center justify-center text-forest-700 font-bold text-sm">
-                {storeName?.[0]}
+                {storeName?.charAt(0) ?? 'S'}
               </div>
-              <div>
-                <div className="flex items-center gap-1">
-                  <Store size={12} className="text-earth-400" />
-                  <span className="text-sm font-medium text-bark">{storeName}</span>
-                </div>
-                <div className="flex items-center gap-1 text-xs text-earth-400">
-                  <MapPin size={10} />
-                  <span>{vendorRegion}</span>
-                </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-bark text-sm truncate">{storeName}</p>
+                <p className="text-xs text-earth-400 flex items-center gap-1">
+                  <MapPin size={11} /> {vendorRegion}
+                </p>
               </div>
+              <Store size={16} className="text-earth-400" />
             </div>
           </div>
 
-          <p className="text-earth-600 text-sm leading-relaxed mb-6">{description}</p>
-
-          <div className="mb-6">
-            <div className="flex items-baseline gap-1">
-              <span className="font-display text-4xl font-bold text-bark">{price.toFixed(2)} ₼</span>
-              <span className="text-earth-400 text-sm">/{unit}</span>
-            </div>
-            {shippingFee > 0 && (
-              <p className="text-xs text-earth-400 mt-0.5">+ {shippingFee.toFixed(2)} ₼ çatdırılma</p>
-            )}
+          <div className="mb-5">
+            <p className="font-display text-3xl font-bold text-bark">
+              {price.toFixed(2)} ₼ <span className="text-sm text-earth-500 font-normal">/ {unit}</span>
+            </p>
+            {stock > 0
+              ? <p className="text-xs text-earth-500 mt-1">Stokda: {stock} {unit}</p>
+              : <p className="text-xs text-red-500 mt-1">Stokda yoxdur</p>}
           </div>
+
+          {description && (
+            <p className="text-sm text-earth-600 leading-relaxed mb-5">{description}</p>
+          )}
 
           {/* Qty + Add */}
-          <div className="flex items-center gap-3 mb-5">
-            <div className="flex items-center gap-2 bg-earth-100 rounded-xl px-2">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="flex items-center gap-2 bg-earth-50 rounded-xl px-1">
               <button onClick={() => changeQty(-minQty)}
-                className="w-8 h-9 flex items-center justify-center hover:text-forest-700 transition-colors">
+                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-earth-100 transition-colors">
                 <Minus size={14} />
               </button>
-              <span className="w-16 text-center text-sm font-medium">{qty} {unit}</span>
+              <span className="text-sm font-medium w-12 text-center">{qty}</span>
               <button onClick={() => changeQty(minQty)}
-                className="w-8 h-9 flex items-center justify-center hover:text-forest-700 transition-colors">
+                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-earth-100 transition-colors">
                 <Plus size={14} />
               </button>
             </div>
-            <button onClick={handleAdd}
-              className={clsx('flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-medium text-sm transition-all duration-200',
-                added ? 'bg-forest-700 text-white' : 'bg-forest-600 text-white hover:bg-forest-700 active:scale-95')}>
+            <button onClick={handleAdd} disabled={stock === 0}
+              className={clsx('flex-1 btn-primary flex items-center justify-center gap-2 py-3',
+                added && 'bg-forest-700')}>
               <ShoppingCart size={16} />
-              {added ? 'Səbətə əlavə edildi ✓' : `Səbətə əlavə et — ${(price * qty).toFixed(2)} ₼`}
+              {added ? 'Əlavə edildi ✓' : 'Səbətə əlavə et'}
             </button>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            {[
-              ['📦', 'Stok', `${stock} ${unit}`],
-              ['🚚', 'Çatdırılma', shippingFee === 0 ? 'Pulsuz' : `${shippingFee.toFixed(2)} ₼`],
-              ['📏', 'Min. sifariş', `${minQty} ${unit}`],
-            ].map(([icon, label, val]) => (
-              <div key={label} className="card p-3 text-center">
-                <div className="text-lg mb-0.5">{icon}</div>
-                <div className="text-[10px] text-earth-400">{label}</div>
-                <div className="text-xs font-medium text-bark">{val}</div>
-              </div>
-            ))}
           </div>
         </div>
       </div>
 
       {/* Reviews */}
-      <div className="card p-6">
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="font-display text-lg font-bold text-bark">Rəylər ({reviews.length})</h2>
-          {currentUser && !showForm && (
-            <button onClick={() => setShowForm(true)} className="btn-outline text-xs">Rəy yaz</button>
+      <div className="mb-10">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="font-display text-xl font-bold text-bark">Rəylər ({totalReviews})</h2>
+          {currentUser && (
+            <button onClick={() => setShowForm(s => !s)} className="btn-outline text-sm">
+              {showForm ? 'Ləğv et' : 'Rəy yaz'}
+            </button>
           )}
         </div>
 
         {showForm && (
-          <form onSubmit={handleReview} className="mb-6 p-4 bg-forest-50 rounded-xl border border-forest-100 animate-slide-up">
-            <div className="flex gap-2 mb-3">
-              {[1,2,3,4,5].map(s => (
-                <button key={s} type="button" onClick={() => setRForm(f => ({...f, rating: s}))}>
-                  <Star size={24} className={s <= rForm.rating ? 'text-amber-400 fill-amber-400' : 'text-earth-300'} />
-                </button>
-              ))}
+          <form onSubmit={handleReview} className="card p-4 mb-4 space-y-3">
+            <div>
+              <label className="text-xs text-earth-500 mb-1 block">Reytinq</label>
+              <div className="flex gap-1">
+                {[1,2,3,4,5].map(n => (
+                  <button key={n} type="button" onClick={() => setRForm(f => ({...f, rating: n}))}>
+                    <Star size={22} className={n <= rForm.rating ? 'fill-amber-400 text-amber-400' : 'text-earth-200'} />
+                  </button>
+                ))}
+              </div>
             </div>
             <textarea value={rForm.comment} onChange={e => setRForm(f => ({...f, comment: e.target.value}))}
-              placeholder="Rəyinizi yazın..." className="input-field mb-3 resize-none" rows={3} />
-            <div className="flex gap-2">
-              <button type="submit" disabled={submitting} className="btn-primary text-xs flex items-center gap-1">
-                {submitting && <span className="w-3 h-3 border border-white/40 border-t-white rounded-full animate-spin" />}
-                Göndər
-              </button>
-              <button type="button" onClick={() => setShowForm(false)} className="btn-secondary text-xs">Ləğv et</button>
-            </div>
+              className="input-field resize-none" rows={3} placeholder="Təcrübənizi paylaşın..." />
+            <button type="submit" disabled={submitting} className="btn-primary">
+              {submitting ? 'Göndərilir...' : 'Göndər'}
+            </button>
           </form>
         )}
 
         {reviews.length === 0
-          ? <p className="text-earth-400 text-sm">Hələ rəy yoxdur. İlk rəyi siz yazın!</p>
-          : <div className="space-y-4">
-              {reviews.map(r => (
-                <div key={r.ReviewId ?? r.reviewId} className="border-b border-earth-50 pb-4 last:border-0">
-                  <div className="flex items-center justify-between mb-1">
-                    <div className="flex items-center gap-2">
-                      <Stars rating={r.Rating ?? r.rating} size={12} />
-                      <span className="text-xs font-medium text-bark">{r.UserName ?? r.userName}</span>
-                    </div>
-                    <span className="text-[11px] text-earth-400">
-                      {new Date(r.CreatedAt ?? r.createdAt).toLocaleDateString('az-AZ')}
-                    </span>
-                  </div>
-                  <p className="text-sm text-earth-700">{r.Comment ?? r.comment}</p>
-                </div>
-              ))}
+          ? <Empty icon="⭐" message="Hələ rəy yoxdur" />
+          : reviews.map(r => (
+            <div key={r.ReviewId ?? r.reviewId} className="card p-4 mb-2">
+              <div className="flex items-center justify-between mb-2">
+                <p className="font-medium text-bark text-sm">{r.UserName ?? r.ReviewerName ?? 'İstifadəçi'}</p>
+                <Stars rating={r.Rating} />
+              </div>
+              <p className="text-sm text-earth-600">{r.Comment}</p>
+              <p className="text-xs text-earth-400 mt-1">{new Date(r.CreatedAt).toLocaleDateString('az')}</p>
             </div>
-        }
+          ))}
       </div>
     </div>
   );
