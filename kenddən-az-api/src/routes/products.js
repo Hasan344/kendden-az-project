@@ -21,8 +21,8 @@ router.get('/', async (req, res) => {
     const result = await query(`
       SELECT p.ProductId,p.Name,p.Description,p.Price,p.Unit,p.StockQuantity,p.MinOrderQty,p.ShippingFee,
              p.AverageRating,p.TotalReviews,p.CreatedAt,
-             v.VendorId,v.StoreName,v.Region,
-             c.CategoryId,c.Name AS CategoryName,c.Icon AS CategoryIcon,
+             v.VendorId,v.StoreName,v.Region AS VendorRegion,
+             c.CategoryId,c.Name AS CategoryName,
              (SELECT TOP 1 ImageUrl FROM ProductImages WHERE ProductId=p.ProductId AND IsPrimary=1) AS PrimaryImage
       FROM Products p
       JOIN Vendors v ON v.VendorId=p.VendorId
@@ -36,19 +36,20 @@ router.get('/', async (req, res) => {
 
 router.get('/categories/all', async (req, res) => {
   try {
-    const result = await query('SELECT * FROM Categories WHERE IsActive=1 ORDER BY SortOrder');
-    res.json(result.recordset);
+    const result = await query('SELECT CategoryId, Name, SortOrder, IsActive FROM Categories WHERE IsActive=1 ORDER BY SortOrder');
+    res.json({ categories: result.recordset });
   } catch(err) { res.status(500).json({ error: 'Server xətası' }); }
 });
 
 router.get('/:id', async (req, res) => {
   try {
     const result = await query(`
-      SELECT p.*,v.StoreName,v.Region,v.VendorId,c.Name AS CategoryName,c.Icon AS CategoryIcon
+      SELECT p.*,v.StoreName,v.Region AS VendorRegion,v.VendorId,c.Name AS CategoryName
       FROM Products p JOIN Vendors v ON v.VendorId=p.VendorId JOIN Categories c ON c.CategoryId=p.CategoryId
       WHERE p.ProductId=@id AND p.Status=1
     `, { id: req.params.id });
     if (!result.recordset.length) return res.status(404).json({ error: 'Məhsul tapılmadı' });
+    const product = result.recordset[0];
     const images  = await query('SELECT ImageId,ImageUrl,IsPrimary,SortOrder FROM ProductImages WHERE ProductId=@id ORDER BY IsPrimary DESC,SortOrder', { id: req.params.id });
     const reviews = await query(`
       SELECT r.ReviewId,r.Rating,r.Comment,r.CreatedAt,u.FullName AS ReviewerName
@@ -56,7 +57,7 @@ router.get('/:id', async (req, res) => {
       WHERE r.ProductId=@id AND r.IsApproved=1 ORDER BY r.CreatedAt DESC
       OFFSET 0 ROWS FETCH NEXT 20 ROWS ONLY
     `, { id: req.params.id });
-    res.json({ ...result.recordset[0], images: images.recordset, reviews: reviews.recordset });
+    res.json({ product, images: images.recordset, reviews: reviews.recordset });
   } catch(err) { console.error(err); res.status(500).json({ error: 'Server xətası' }); }
 });
 

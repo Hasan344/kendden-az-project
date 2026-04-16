@@ -87,7 +87,7 @@ export default function HomePage() {
   useEffect(() => {
     const params = {};
     if (selectedCat) params.categoryId = selectedCat;
-    if (sortBy)      params.sortBy = sortBy;
+    if (sortBy)      params.sort = sortBy;
     if (priceMax)    params.maxPrice = priceMax;
     if (region)      params.region = region;
 
@@ -102,7 +102,7 @@ export default function HomePage() {
       setLoading(true);
       const params = {};
       if (selectedCat) params.categoryId = selectedCat;
-      if (sortBy)      params.sortBy = sortBy;
+      if (sortBy)      params.sort = sortBy;
       if (search)      params.search = search;
       if (priceMax)    params.maxPrice = priceMax;
       if (region)      params.region = region;
@@ -113,7 +113,7 @@ export default function HomePage() {
   }, [search]);
 
   const regions = [...new Set(
-    products.map(p => p.VendorRegion || p.vendorRegion).filter(Boolean)
+    products.map(p => p.VendorRegion || p.vendorRegion || p.Region || p.region).filter(Boolean)
   )];
 
   return (
@@ -122,32 +122,31 @@ export default function HomePage() {
       <div className="relative overflow-hidden rounded-3xl bg-forest-800 mb-8 px-8 py-10">
         <div className="relative z-10">
           <p className="text-forest-300 text-sm font-medium mb-2">Birbaşa fermerdən</p>
-          <h1 className="font-display text-3xl md:text-4xl text-cream font-bold mb-4 max-w-md leading-tight">
-            Azərbaycanın ən təzə kənd məhsulları
-          </h1>
-          <div className="flex items-center gap-3 bg-cream/10 rounded-2xl px-4 py-3 max-w-md backdrop-blur">
-            <Search size={18} className="text-forest-200 flex-shrink-0" />
+          <h1 className="font-display text-3xl md:text-4xl text-cream font-bold mb-4">Təbii və təzə məhsullar</h1>
+          <div className="relative max-w-lg">
+            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-earth-400" />
             <input
-              value={search} onChange={e => setSearch(e.target.value)}
-              placeholder="Məhsul axtar... (alma, bal, pendir...)"
-              className="flex-1 bg-transparent text-cream placeholder-forest-300 outline-none text-sm"
+              type="text"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Məhsul axtar..."
+              className="w-full pl-11 pr-4 py-3 rounded-xl bg-white/95 text-bark placeholder:text-earth-400 text-sm focus:outline-none focus:ring-2 focus:ring-forest-400"
             />
           </div>
         </div>
-        <div className="absolute right-0 top-0 w-64 h-full opacity-10 text-[140px] flex items-center justify-end pr-8 select-none pointer-events-none">🌾</div>
       </div>
 
       {/* Categories */}
-      <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-2">
+      <div className="flex gap-2 overflow-x-auto pb-3 mb-5 scrollbar-hide">
         <button onClick={() => setSelectedCat(null)}
-          className={clsx('flex-shrink-0 px-4 py-2 rounded-xl text-sm font-medium transition-all',
+          className={clsx('flex-shrink-0 flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-sm font-medium transition-all',
             !selectedCat ? 'bg-forest-600 text-white' : 'bg-white border border-earth-200 text-earth-700 hover:border-earth-300')}>
           Hamısı
         </button>
         {categories.map(cat => (
           <button key={cat.CategoryId ?? cat.categoryId}
-            onClick={() => setSelectedCat(c => c === (cat.CategoryId ?? cat.categoryId) ? null : (cat.CategoryId ?? cat.categoryId))}
-            className={clsx('flex-shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all',
+            onClick={() => setSelectedCat(selectedCat === (cat.CategoryId ?? cat.categoryId) ? null : (cat.CategoryId ?? cat.categoryId))}
+            className={clsx('flex-shrink-0 flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-sm font-medium transition-all',
               selectedCat === (cat.CategoryId ?? cat.categoryId)
                 ? 'bg-forest-600 text-white'
                 : 'bg-white border border-earth-200 text-earth-700 hover:border-earth-300')}>

@@ -117,17 +117,22 @@ export function AppProvider({ children }) {
     return carts[uid] || [];
   }, [currentUser, carts]);
 
-  const addToCart = useCallback((product, quantity = 1) => {
+  // ✅ DÜZƏLDİLDİ: Həm product obyekti, həm də sadəcə productId (string) qəbul edir
+  const addToCart = useCallback((productOrId, quantity = 1) => {
     if (!currentUser) return;
     const uid = currentUser.userId ?? currentUser.UserId;
-    const productId = product.ProductId ?? product.productId;
+    const isObject = typeof productOrId === 'object' && productOrId !== null;
+    const productId = isObject
+      ? (productOrId.ProductId ?? productOrId.productId)
+      : productOrId;
+    const productData = isObject ? productOrId : null;
     setCarts(prev => {
       const cart = prev[uid] || [];
       const existing = cart.find(i => i.productId === productId);
       if (existing) {
         return { ...prev, [uid]: cart.map(i => i.productId === productId ? { ...i, quantity: i.quantity + quantity } : i) };
       }
-      return { ...prev, [uid]: [...cart, { productId, product, quantity }] };
+      return { ...prev, [uid]: [...cart, { productId, product: productData, quantity }] };
     });
   }, [currentUser]);
 
@@ -187,28 +192,16 @@ export function AppProvider({ children }) {
 
   const getMyVendor = useCallback(() => null, []);
 
-  // ─── DÜZƏLIŞ ────────────────────────────────────────────────────────────────
-  // registerVendor uğurlu olduqda backend Users.Role-u 2-yə yeniləyir.
-  // Amma köhnə kodda setCurrentUser çağırılmırdı → role=1 qalırdı →
-  // PrivateRoute roles={[2,3]} reject edirdi → "satıcı qeydiyyatı lazımdır" mesajı.
-  //
-  // Həll: vendor register-dən sonra /api/auth/me çağırıb yenilənmiş useri alırıq.
-  // Əgər /me uğursuz olsa, role-u manual 2-yə yeniləyirik (fallback).
-  // ────────────────────────────────────────────────────────────────────────────
   const registerVendor = useCallback(async (body) => {
     try {
       await vendorsApi.register(body);
-
-      // Backend role-u 2-yə yenilədi — frontend state-i sinxronlaşdır
       try {
         const meData = await authApi.me();
         const updatedUser = meData.user ?? meData;
         setCurrentUser(updatedUser);
       } catch {
-        // /me uğursuz olsa fallback: role-u birbaşa yenilə
         setCurrentUser(prev => prev ? { ...prev, role: 2, Role: 2 } : prev);
       }
-
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err.message };

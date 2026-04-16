@@ -7,14 +7,20 @@ import { Empty } from '../components/shared/UI';
 import { clsx } from 'clsx';
 
 export default function FavoritesPage() {
-  const { currentUser, favorites, toggleFavorite, products, vendors, addToCart } = useApp();
+  const { currentUser, favorites, toggleFavorite, products, addToCart } = useApp();
   const navigate = useNavigate();
   const toast = useToast();
 
   if (!currentUser) { navigate('/auth'); return null; }
 
-  const myFavIds  = favorites[currentUser.userId] || [];
-  const favProds  = products.filter(p => myFavIds.includes(p.productId) && p.status === 1);
+  // ✅ DÜZƏLDİLDİ: PascalCase dəstəyi əlavə edildi
+  const uid = currentUser.userId ?? currentUser.UserId;
+  const myFavIds  = favorites[uid] || [];
+  const favProds  = products.filter(p => {
+    const pid = p.ProductId ?? p.productId;
+    const status = p.Status ?? p.status;
+    return myFavIds.includes(pid) && status === 1;
+  });
 
   const handleRemove = (productId) => {
     toggleFavorite(productId);
@@ -49,38 +55,48 @@ export default function FavoritesPage() {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {favProds.map(product => {
-            const vendor = vendors.find(v => v.vendorId === product.vendorId);
+            // ✅ DÜZƏLDİLDİ: PascalCase field-lər
+            const pid = product.ProductId ?? product.productId;
+            const name = product.Name ?? product.name;
+            const price = Number(product.Price ?? product.price ?? 0);
+            const unit = product.Unit ?? product.unit ?? '';
+            const image = product.PrimaryImage ?? product.images?.[0];
+            const vendorName = product.StoreName ?? product.storeName ?? '';
+            const rating = product.AverageRating ?? product.averageRating;
+            const reviews = product.TotalReviews ?? product.totalReviews ?? 0;
+            const minQty = product.MinOrderQty ?? product.minOrderQty ?? 1;
+
             return (
-              <div key={product.productId}
-                onClick={() => navigate(`/product/${product.productId}`)}
+              <div key={pid}
+                onClick={() => navigate(`/product/${pid}`)}
                 className="card overflow-hidden cursor-pointer group hover:shadow-md transition-all duration-200 hover:-translate-y-0.5 animate-fade-in">
                 <div className="aspect-square overflow-hidden bg-earth-50 relative">
-                  {product.images?.[0]
-                    ? <img src={product.images[0]} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                  {image
+                    ? <img src={image} alt={name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                     : <div className="w-full h-full flex items-center justify-center text-4xl">🌿</div>
                   }
                   <button
-                    onClick={(e) => { e.stopPropagation(); handleRemove(product.productId); }}
+                    onClick={(e) => { e.stopPropagation(); handleRemove(pid); }}
                     className="absolute top-2 right-2 w-8 h-8 bg-white/90 rounded-full flex items-center justify-center shadow-sm hover:scale-110 transition-transform">
                     <Heart size={15} className="text-red-500 fill-red-500" />
                   </button>
                 </div>
                 <div className="p-3">
-                  <p className="text-[11px] text-earth-400 truncate">{vendor?.storeName}</p>
-                  <h3 className="font-medium text-bark text-sm leading-tight line-clamp-2 mb-2">{product.name}</h3>
+                  <p className="text-[11px] text-earth-400 truncate">{vendorName}</p>
+                  <h3 className="font-medium text-bark text-sm leading-tight line-clamp-2 mb-2">{name}</h3>
                   <div className="flex items-center gap-1 mb-2">
                     <Star size={11} className="text-amber-400 fill-amber-400" />
                     <span className="text-[11px] text-earth-500">
-                      {product.averageRating?.toFixed(1) || '—'} ({product.totalReviews})
+                      {rating ? Number(rating).toFixed(1) : '—'} ({reviews})
                     </span>
                   </div>
                   <div className="flex items-end justify-between">
                     <div>
-                      <span className="font-display font-bold text-bark text-lg">{product.price} ₼</span>
-                      <span className="text-[11px] text-earth-400">/{product.unit}</span>
+                      <span className="font-display font-bold text-bark text-lg">{price.toFixed(2)} ₼</span>
+                      <span className="text-[11px] text-earth-400">/{unit}</span>
                     </div>
                     <button
-                      onClick={(e) => handleAddCart(e, product.productId, product.minOrderQty)}
+                      onClick={(e) => handleAddCart(e, pid, minQty)}
                       className="w-8 h-8 rounded-lg bg-forest-100 hover:bg-forest-600 hover:text-white text-forest-700 flex items-center justify-center transition-all duration-200">
                       <ShoppingCart size={14} />
                     </button>
@@ -102,7 +118,7 @@ export function FavoriteButton({ productId, className = '' }) {
   const toast = useToast();
 
   const isFav = currentUser
-    ? (favorites[currentUser.userId] || []).includes(productId)
+    ? ((favorites[currentUser.userId ?? currentUser.UserId] || []).includes(productId))
     : false;
 
   const handleClick = (e) => {
@@ -116,10 +132,12 @@ export function FavoriteButton({ productId, className = '' }) {
     <button onClick={handleClick}
       className={clsx(
         'w-8 h-8 rounded-full flex items-center justify-center transition-all duration-200',
-        isFav ? 'bg-red-100' : 'bg-white/90',
+        isFav
+          ? 'bg-white/90 shadow-sm'
+          : 'bg-white/70 hover:bg-white/90',
         className
       )}>
-      <Heart size={15} className={clsx('transition-all', isFav ? 'text-red-500 fill-red-500 scale-110' : 'text-earth-400')} />
+      <Heart size={15} className={isFav ? 'text-red-500 fill-red-500' : 'text-earth-400'} />
     </button>
   );
 }

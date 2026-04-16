@@ -66,8 +66,8 @@ export default function VendorDashboard() {
     if (!currentUser) return;
     loadDashboard();
     productsApi.categories()
-      .then(d => setCategories(d.categories || []))
-      .catch(() => {});
+  .then(d => setCategories(d.categories ?? d ?? []))
+  .catch(() => {});
   }, [currentUser]);
 
   if (!currentUser) { navigate('/auth'); return null; }
