@@ -206,19 +206,18 @@ router.post('/', authenticate, async (req, res) => {
       for (const item of vItems) {
         const lineTotal = Number(item.product.Price) * item.quantity;
         await txReq()
-          .input('iid',   sql.UniqueIdentifier, uuidv4())
-          .input('void',  sql.UniqueIdentifier, vendorOrderId)
-          .input('pid',   sql.UniqueIdentifier, item.productId)
-          .input('pname', sql.NVarChar(255),    item.product.Name)
-          .input('price', sql.Decimal(18, 2),   Number(item.product.Price))
-          .input('unit',  sql.NVarChar(20),     item.product.Unit)
-          .input('qty',   sql.Decimal(18, 3),   item.quantity)
-          .input('line',  sql.Decimal(18, 2),   lineTotal)
-          .query(`
-            INSERT INTO OrderItems
-              (OrderItemId, VendorOrderId, ProductId, ProductName, UnitPrice, Unit, Quantity, LineTotal)
-            VALUES (@iid, @void, @pid, @pname, @price, @unit, @qty, @line)
-          `);
+  .input('iid',   sql.UniqueIdentifier, uuidv4())
+  .input('void',  sql.UniqueIdentifier, vendorOrderId)
+  .input('pid',   sql.UniqueIdentifier, item.productId)
+  .input('pname', sql.NVarChar(255),    item.product.Name)
+  .input('price', sql.Decimal(18, 2),   Number(item.product.Price))
+  .input('unit',  sql.NVarChar(20),     item.product.Unit)
+  .input('qty',   sql.Decimal(18, 3),   item.quantity)
+  .query(`
+    INSERT INTO OrderItems
+      (OrderItemId, VendorOrderId, ProductId, ProductName, UnitPrice, Unit, Quantity)
+    VALUES (@iid, @void, @pid, @pname, @price, @unit, @qty)
+  `);
 
         // Stoku azalt
         await txReq()
